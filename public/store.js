@@ -256,9 +256,9 @@ function renderProduct(id) {
                   ${wilayaOptions}
                 </select>
               </div>
-              <div class="field">
+              <div class="field" id="communeWrap">
                 <label>البلدية *</label>
-                <input type="text" id="communeInput" required placeholder="اكتب اسم البلدية" />
+                <input type="text" id="communeInput" required placeholder="اختر الولاية أولاً أو اكتب البلدية" />
               </div>
             </div>
 
@@ -384,7 +384,29 @@ function renderProduct(id) {
     }
   }
 
-  document.getElementById('wilayaSelect').addEventListener('change', updateSummary);
+  document.getElementById('wilayaSelect').addEventListener('change', async () => {
+    updateSummary();
+    const wCode = document.getElementById('wilayaSelect').value;
+    const wrap = document.getElementById('communeWrap');
+    if (!wCode) return;
+    try {
+      const r = await fetch(`/api/communes/${wCode}`);
+      const d = await r.json();
+      if (d.communes && d.communes.length) {
+        wrap.innerHTML = `
+          <label>البلدية *</label>
+          <select id="communeInput" required>
+            <option value="">اختر البلدية...</option>
+            ${d.communes.map(c => `<option value="${c.nom}">${c.nom}${c.hasStopDesk ? ' 🏢' : ''}</option>`).join('')}
+          </select>
+        `;
+      } else {
+        wrap.innerHTML = `<label>البلدية *</label><input type="text" id="communeInput" required placeholder="اكتب اسم البلدية" />`;
+      }
+    } catch {
+      wrap.innerHTML = `<label>البلدية *</label><input type="text" id="communeInput" required placeholder="اكتب اسم البلدية" />`;
+    }
+  });
   document.querySelectorAll('.radio-card').forEach(card => {
     card.addEventListener('click', () => {
       deliveryType = card.dataset.type;

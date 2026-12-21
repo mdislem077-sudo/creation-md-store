@@ -133,6 +133,7 @@ function renderOrdersTab() {
             <th>المنتج والمقاس</th>
             <th>المجموع</th>
             <th>الحالة</th>
+            <th>Ecotrack</th>
             <th>إجراء</th>
           </tr>
         </thead>
@@ -148,6 +149,11 @@ function renderOrdersTab() {
                 <select class="status-select" data-id="${o.id}" style="width:145px;">
                   ${ORDER_STATUSES.map(s => `<option value="${s.value}" ${o.status === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
                 </select>
+              </td>
+              <td>
+                ${o.tracking
+                  ? `<span style="color:var(--success);font-weight:700;font-size:12px;">📦 ${o.tracking}</span>`
+                  : `<button class="btn btn-primary send-eco" data-id="${o.id}" style="font-size:11px;padding:6px 10px;">🚚 إرسال</button>`}
               </td>
               <td><button class="btn btn-danger del-order" data-id="${o.id}">حذف</button></td>
             </tr>
@@ -169,6 +175,23 @@ function renderOrdersTab() {
           if (idx !== -1) ADMIN_DATA.orders[idx] = updated;
           renderDashboard();
         }
+      });
+    });
+
+    document.querySelectorAll('.send-eco').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.textContent = 'جاري الإرسال...';
+        const res = await fetch(`/api/admin/orders/${btn.dataset.id}/ecotrack`, { method: 'POST' });
+        const d = await res.json();
+        if (!res.ok) {
+          alert(d.error || 'حدث خطأ أثناء الإرسال إلى Ecotrack');
+          btn.disabled = false;
+          btn.textContent = '🚚 إرسال';
+          return;
+        }
+        alert(`تم إرسال الطلبية إلى Ecotrack بنجاح ✅\nرقم التتبع: ${d.tracking}`);
+        initAdmin();
       });
     });
 
@@ -390,6 +413,8 @@ function renderSettingsTab() {
       <div><label>رقم واتساب (بصيغة 213...)</label><input id="sWhatsapp" value="${s.whatsapp || ''}" /></div>
       <div><label>رابط فيسبوك</label><input id="sFb" value="${s.facebookUrl || ''}" /></div>
       <div><label>رابط إنستغرام</label><input id="sIg" value="${s.instagramUrl || ''}" /></div>
+      <div><label>رابط Ecotrack</label><input id="sEcoUrl" value="${s.ecotrackUrl || 'https://allolivraison.ecotrack.dz'}" /></div>
+      <div><label>Ecotrack API Token ${s.ecotrackConfigured ? '(مضبوط ✅)' : ''}</label><input type="password" id="sEcoToken" placeholder="اتركه فارغًا للإبقاء على التوكن الحالي" /></div>
       <div><label>كلمة مرور جديدة للوحة التحكم (اختياري)</label><input type="password" id="sPass" placeholder="اتركه فارغًا لعدم التغيير" /></div>
       <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">حفظ الإعدادات ✅</button></div>
     </form>
@@ -410,6 +435,8 @@ function renderSettingsTab() {
         whatsapp: document.getElementById('sWhatsapp').value,
         facebookUrl: document.getElementById('sFb').value,
         instagramUrl: document.getElementById('sIg').value,
+        ecotrackUrl: document.getElementById('sEcoUrl').value,
+        ecotrackToken: document.getElementById('sEcoToken').value,
         newPassword: document.getElementById('sPass').value
       })
     });
