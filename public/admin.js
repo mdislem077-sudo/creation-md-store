@@ -1,0 +1,423 @@
+let ADMIN_DATA = null;
+let ACTIVE_TAB = 'orders';
+
+const ORDER_STATUSES = [
+  { value: 'pending', label: 'جديد / قيد التأكيد' },
+  { value: 'confirmed', label: 'مؤكدة' },
+  { value: 'shipped', label: 'في التوصيل' },
+  { value: 'delivered', label: 'تم التسليم' },
+  { value: 'cancelled', label: 'ملغاة' }
+];
+
+async function initAdmin() {
+  const res = await fetch('/api/admin/data');
+  if (res.status === 401) {
+    renderLogin();
+    return;
+  }
+  ADMIN_DATA = await res.json();
+  document.getElementById('logoutBtn').style.display = 'inline-block';
+  renderDashboard();
+}
+
+function renderLogin(errorMsg = '') {
+  document.getElementById('logoutBtn').style.display = 'none';
+  document.getElementById('adminApp').innerHTML = `
+    <div class="login-box">
+      <h2 style="margin-bottom:8px;color:var(--primary);">دخول لوحة التحكم</h2>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:16px;">كلمة المرور الافتراضية: <code>admin2026</code> (يمكنك تغييرها من الإعدادات)</p>
+      ${errorMsg ? `<div style="color:var(--danger);margin-bottom:10px;font-size:13px;font-weight:700;">${errorMsg}</div>` : ''}
+      <form id="loginForm">
+        <input type="password" id="adminPass" placeholder="أدخل كلمة المرور..." required style="margin-bottom:12px;" />
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">دخول</button>
+      </form>
+    </div>
+  `;
+  document.getElementById('loginForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const password = document.getElementById('adminPass').value;
+    const res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password })
+    });
+    if (!res.ok) {
+      renderLogin('كلمة المرور غير صحيحة');
+      return;
+    }
+    initAdmin();
+  });
+}
+
+document.getElementById('logoutBtn').addEventListener('click', async () => {
+  await fetch('/api/admin/logout', { method: 'POST' });
+  renderLogin();
+});
+
+function renderDashboard() {
+  const { orders } = ADMIN_DATA;
+  const totalRev = orders.filter(o => o.status !== 'cancelled').reduce((s, o) => s + Number(o.totalPrice || 0), 0);
+  const pendingCount = orders.filter(o => o.status === 'pending').length;
+  const confirmedCount = orders.filter(o => o.status === 'confirmed' || o.status === 'shipped').length;
+  const deliveredCount = orders.filter(o => o.status === 'delivered').length;
+
+  document.getElementById('adminApp').innerHTML = `
+    <div class="stats-grid">
+      <div class="stat-card"><span>إجمالي الطلبيات</span><strong>${orders.length}</strong></div>
+      <div class="stat-card"><span>قيد التأكيد</span><strong>${pendingCount}</strong></div>
+      <div class="stat-card"><span>مؤكدة / في التوصيل</span><strong>${confirmedCount}</strong></div>
+      <div class="stat-card"><span>تم التسليم</span><strong>${deliveredCount}</strong></div>
+      <div class="stat-card"><span>إجمالي المبيعات (دج)</span><strong>${totalRev.toLocaleString('fr-FR')}</strong></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn ${ACTIVE_TAB === 'orders' ? 'active' : ''}" data-tab="orders">📦 الطلبيات (${orders.length})</button>
+      <button class="tab-btn ${ACTIVE_TAB === 'products' ? 'active' : ''}" data-tab="products">👗 المنتجات (${ADMIN_DATA.products.length})</button>
+      <button class="tab-btn ${ACTIVE_TAB === 'wilayas' ? 'active' : ''}" data-tab="wilayas">🚚 أسعار التوصيل (58 ولاية)</button>
+      <button class="tab-btn ${ACTIVE_TAB === 'settings' ? 'active' : ''}" data-tab="settings">⚙️ إعدادات المتجر و Meta Pixel</button>
+    </div>
+
+    <div class="panel" id="tabContent"></div>
+  `;
+
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.addEventListener('click', () => {
+      ACTIVE_TAB = b.dataset.tab;
+      renderDashboard();
+    });
+  });
+
+  if (ACTIVE_TAB === 'orders') renderOrdersTab();
+  if (ACTIVE_TAB === 'products') renderProductsTab();
+  if (ACTIVE_TAB === 'wilayas') renderWilayasTab();
+  if (ACTIVE_TAB === 'settings') renderSettingsTab();
+}
+
+function renderOrdersTab() {
+  const el = document.getElementById('tabContent');
+  el.innerHTML = `
+    <div class="toolbar">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <input type="text" id="orderSearch" placeholder="بحث بالاسم أو الهاتف أو الكود..." style="width:240px;" />
+        <select id="orderStatusFilter" style="width:180px;">
+          <option value="">كل الحالات</option>
+          ${ORDER_STATUSES.map(s => `<option value="${s.value}">${s.label}</option>`).join('')}
+        </select>
+      </div>
+      <a href="/api/admin/orders/export" class="btn btn-primary" style="text-decoration:none;">⬇️ تصدير Excel / CSV</a>
+    </div>
+    <div id="ordersTableWrap"></div>
+  `;
+
+  function drawTable() {
+    const q = document.getElementById('orderSearch').value.trim().toLowerCase();
+    const st = document.getElementById('orderStatusFilter').value;
+    const list = ADMIN_DATA.orders.filter(o => {
+      if (st && o.status !== st) return false;
+      if (q && !`${o.id} ${o.customerName} ${o.phone} ${o.wilayaName}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    if (!list.length) {
+      document.getElementById('ordersTableWrap').innerHTML = '<p style="text-align:center;padding:30px;color:var(--muted);">لا توجد طلبيات مطابقة بعد.</p>';
+      return;
+    }
+
+    document.getElementById('ordersTableWrap').innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>الكود</th>
+            <th>الزبون والهاتف</th>
+            <th>الولاية / التوصيل</th>
+            <th>المنتج والمقاس</th>
+            <th>المجموع</th>
+            <th>الحالة</th>
+            <th>إجراء</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(o => `
+            <tr>
+              <td><strong>${o.id}</strong><br><span style="font-size:11px;color:var(--muted);">${new Date(o.createdAt).toLocaleString('fr-FR')}</span></td>
+              <td><strong>${o.customerName}</strong><br><a href="tel:${o.phone}" style="color:var(--primary);font-weight:700;">${o.phone}</a></td>
+              <td>${o.wilayaName}${o.commune ? ' - ' + o.commune : ''}<br><span style="font-size:11px;color:var(--muted);">${o.deliveryType === 'office' ? '🏢 للمكتب' : '🏠 للمنزل'} (${o.shippingFee} دج)</span></td>
+              <td>${o.productName}<br><span style="font-size:11px;color:var(--muted);">${o.color} | ${o.size} | الكمية: ${o.quantity}</span></td>
+              <td><strong>${o.totalPrice} دج</strong></td>
+              <td>
+                <select class="status-select" data-id="${o.id}" style="width:145px;">
+                  ${ORDER_STATUSES.map(s => `<option value="${s.value}" ${o.status === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
+                </select>
+              </td>
+              <td><button class="btn btn-danger del-order" data-id="${o.id}">حذف</button></td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+
+    document.querySelectorAll('.status-select').forEach(sel => {
+      sel.addEventListener('change', async () => {
+        const res = await fetch(`/api/admin/orders/${sel.dataset.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: sel.value })
+        });
+        if (res.ok) {
+          const updated = (await res.json()).order;
+          const idx = ADMIN_DATA.orders.findIndex(x => x.id === updated.id);
+          if (idx !== -1) ADMIN_DATA.orders[idx] = updated;
+          renderDashboard();
+        }
+      });
+    });
+
+    document.querySelectorAll('.del-order').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('هل تريد حذف هذا الطلب؟')) return;
+        await fetch(`/api/admin/orders/${btn.dataset.id}`, { method: 'DELETE' });
+        ADMIN_DATA.orders = ADMIN_DATA.orders.filter(x => x.id !== btn.dataset.id);
+        renderDashboard();
+      });
+    });
+  }
+
+  document.getElementById('orderSearch').addEventListener('input', drawTable);
+  document.getElementById('orderStatusFilter').addEventListener('change', drawTable);
+  drawTable();
+}
+
+function renderProductsTab() {
+  const el = document.getElementById('tabContent');
+  el.innerHTML = `
+    <div class="toolbar">
+      <h3>إدارة المنتجات</h3>
+      <button class="btn btn-primary" id="addProductBtn">+ إضافة منتج جديد</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>الصورة</th>
+          <th>اسم الموديل</th>
+          <th>السعر</th>
+          <th>المقاسات</th>
+          <th>الألوان</th>
+          <th>الحالة</th>
+          <th>تعديل / حذف</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${ADMIN_DATA.products.map(p => `
+          <tr>
+            <td><img src="${p.colors?.[0]?.image || ''}" style="width:46px;height:60px;object-fit:cover;border-radius:6px;" /></td>
+            <td><strong>${p.name}</strong>${p.featured ? ' <span style="color:#c59b27;font-size:11px;">★ مميز</span>' : ''}</td>
+            <td><strong>${p.price} دج</strong>${p.oldPrice ? `<br><span style="text-decoration:line-through;color:var(--muted);font-size:11px;">${p.oldPrice} دج</span>` : ''}</td>
+            <td>${(p.sizes || []).join(', ')}</td>
+            <td>${(p.colors || []).length} ألوان</td>
+            <td>${p.active !== false ? '✅ نشط' : '⛔ مخفي'}</td>
+            <td style="display:flex;gap:6px;">
+              <button class="btn btn-outline edit-prod" data-id="${p.id}">تعديل</button>
+              <button class="btn btn-danger del-prod" data-id="${p.id}">حذف</button>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+
+  document.getElementById('addProductBtn').addEventListener('click', () => openProductModal(null));
+  document.querySelectorAll('.edit-prod').forEach(b => {
+    b.addEventListener('click', () => {
+      const p = ADMIN_DATA.products.find(x => String(x.id) === String(b.dataset.id));
+      openProductModal(p);
+    });
+  });
+  document.querySelectorAll('.del-prod').forEach(b => {
+    b.addEventListener('click', async () => {
+      if (!confirm('حذف المنتج نهائيًا؟')) return;
+      await fetch(`/api/admin/products/${b.dataset.id}`, { method: 'DELETE' });
+      ADMIN_DATA.products = ADMIN_DATA.products.filter(x => String(x.id) !== String(b.dataset.id));
+      renderDashboard();
+    });
+  });
+}
+
+function openProductModal(product) {
+  const isNew = !product;
+  const p = product ? JSON.parse(JSON.stringify(product)) : {
+    name: '', price: 3000, oldPrice: '', fabric: '', description: '',
+    sizes: ['M', 'L', 'XL', '2XL'], featured: false, active: true,
+    colors: [{ name: 'أسود', hex: '#111827', image: '', inStock: true }]
+  };
+
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `
+    <div class="modal">
+      <h3 style="margin-bottom:14px;">${isNew ? 'إضافة منتج جديد' : 'تعديل: ' + p.name}</h3>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div><label>اسم الموديل *</label><input id="pName" value="${p.name}" /></div>
+        <div><label>القماش</label><input id="pFabric" value="${p.fabric || ''}" /></div>
+        <div><label>السعر الحالي (دج) *</label><input type="number" id="pPrice" value="${p.price}" /></div>
+        <div><label>السعر القديم (اختياري للخصم)</label><input type="number" id="pOldPrice" value="${p.oldPrice || ''}" /></div>
+      </div>
+      <div style="margin-bottom:10px;"><label>المقاسات (مفصولة بفاصلة ,)</label><input id="pSizes" value="${(p.sizes || []).join(', ')}" /></div>
+      <div style="margin-bottom:10px;"><label>وصف المنتج</label><textarea id="pDesc" rows="3">${p.description || ''}</textarea></div>
+      <div style="display:flex;gap:16px;margin-bottom:14px;">
+        <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="pActive" ${p.active !== false ? 'checked' : ''} style="width:auto;" /> ظاهر في المتجر</label>
+        <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="pFeatured" ${p.featured ? 'checked' : ''} style="width:auto;" /> منتج مميز</label>
+      </div>
+      <div style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
+        <strong>الألوان والصور</strong>
+        <button type="button" class="btn btn-outline" id="addColorBtn">+ لون</button>
+      </div>
+      <div id="colorsList"></div>
+      <div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" id="closeModalBtn">إلغاء</button>
+        <button type="button" class="btn btn-primary" id="saveProductBtn">حفظ المنتج</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(bg);
+
+  function drawColors() {
+    const list = bg.querySelector('#colorsList');
+    list.innerHTML = p.colors.map((c, idx) => `
+      <div class="color-row">
+        <input type="text" placeholder="اسم اللون" value="${c.name}" data-idx="${idx}" data-f="name" />
+        <input type="color" value="${c.hex || '#5b1e4d'}" data-idx="${idx}" data-f="hex" style="height:34px;padding:2px;" />
+        <input type="text" placeholder="رابط الصورة أو ارفع صورة" value="${c.image || ''}" data-idx="${idx}" data-f="image" />
+        <label class="btn btn-outline" style="margin:0;cursor:pointer;">رفع<input type="file" accept="image/*" class="up-img" data-idx="${idx}" style="display:none;" /></label>
+        <button type="button" class="btn btn-danger rm-color" data-idx="${idx}">×</button>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('input[data-f]').forEach(inp => {
+      inp.addEventListener('input', () => { p.colors[inp.dataset.idx][inp.dataset.f] = inp.value; });
+    });
+    list.querySelectorAll('.rm-color').forEach(btn => {
+      btn.addEventListener('click', () => { p.colors.splice(Number(btn.dataset.idx), 1); drawColors(); });
+    });
+    list.querySelectorAll('.up-img').forEach(fileInp => {
+      fileInp.addEventListener('change', async () => {
+        if (!fileInp.files[0]) return;
+        const fd = new FormData();
+        fd.append('image', fileInp.files[0]);
+        const r = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+        const d = await r.json();
+        if (d.url) {
+          p.colors[Number(fileInp.dataset.idx)].image = d.url;
+          drawColors();
+        }
+      });
+    });
+  }
+
+  drawColors();
+  bg.querySelector('#addColorBtn').addEventListener('click', () => {
+    p.colors.push({ name: 'لون جديد', hex: '#5b1e4d', image: '', inStock: true });
+    drawColors();
+  });
+  bg.querySelector('#closeModalBtn').addEventListener('click', () => bg.remove());
+  bg.querySelector('#saveProductBtn').addEventListener('click', async () => {
+    const payload = {
+      name: bg.querySelector('#pName').value,
+      fabric: bg.querySelector('#pFabric').value,
+      price: Number(bg.querySelector('#pPrice').value),
+      oldPrice: bg.querySelector('#pOldPrice').value ? Number(bg.querySelector('#pOldPrice').value) : null,
+      sizes: bg.querySelector('#pSizes').value.split(',').map(s => s.trim()).filter(Boolean),
+      description: bg.querySelector('#pDesc').value,
+      active: bg.querySelector('#pActive').checked,
+      featured: bg.querySelector('#pFeatured').checked,
+      colors: p.colors
+    };
+    const url = isNew ? '/api/admin/products' : `/api/admin/products/${p.id}`;
+    const method = isNew ? 'POST' : 'PUT';
+    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (res.ok) {
+      bg.remove();
+      initAdmin();
+    }
+  });
+}
+
+function renderWilayasTab() {
+  const el = document.getElementById('tabContent');
+  el.innerHTML = `
+    <div class="toolbar">
+      <h3>أسعار التوصيل لـ 58 ولاية (دج)</h3>
+      <button class="btn btn-primary" id="saveWilayasBtn">حفظ جميع الأسعار ✅</button>
+    </div>
+    <table>
+      <thead><tr><th>الرقم</th><th>الولاية</th><th>سعر التوصيل للمكتب (دج)</th><th>سعر التوصيل للمنزل (دج)</th></tr></thead>
+      <tbody>
+        ${ADMIN_DATA.wilayas.map((w, idx) => `
+          <tr>
+            <td>${String(w.code).padStart(2, '0')}</td>
+            <td><strong>${w.name}</strong></td>
+            <td><input type="number" class="w-office" data-idx="${idx}" value="${w.officePrice}" style="width:120px;" /></td>
+            <td><input type="number" class="w-home" data-idx="${idx}" value="${w.homePrice}" style="width:120px;" /></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+  document.querySelectorAll('.w-office').forEach(i => i.addEventListener('input', () => { ADMIN_DATA.wilayas[i.dataset.idx].officePrice = Number(i.value); }));
+  document.querySelectorAll('.w-home').forEach(i => i.addEventListener('input', () => { ADMIN_DATA.wilayas[i.dataset.idx].homePrice = Number(i.value); }));
+  document.getElementById('saveWilayasBtn').addEventListener('click', async () => {
+    const res = await fetch('/api/admin/wilayas', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wilayas: ADMIN_DATA.wilayas })
+    });
+    if (res.ok) alert('تم حفظ أسعار التوصيل بنجاح ✅');
+  });
+}
+
+function renderSettingsTab() {
+  const s = ADMIN_DATA.settings;
+  const el = document.getElementById('tabContent');
+  el.innerHTML = `
+    <h3 style="margin-bottom:14px;">إعدادات المتجر والتواصل و Meta Pixel</h3>
+    <form id="settingsForm" class="grid-2">
+      <div><label>اسم المتجر</label><input id="sName" value="${s.storeName || ''}" /></div>
+      <div><label>Meta Pixel ID</label><input id="sPixel" value="${s.metaPixelId || ''}" placeholder="1454649836744235" /></div>
+      <div><label>العنوان الرئيسي (Hero)</label><input id="sHeroTitle" value="${s.heroTitle || ''}" /></div>
+      <div><label>الوصف الفرعي (Hero)</label><input id="sHeroSub" value="${s.heroSubtitle || ''}" /></div>
+      <div><label>شريط الإعلان العلوي</label><input id="sPromo" value="${s.promoBanner || ''}" /></div>
+      <div><label>شارة الضمان</label><input id="sGuarantee" value="${s.guaranteeBadge || ''}" /></div>
+      <div><label>رقم الهاتف</label><input id="sPhone" value="${s.phone || ''}" /></div>
+      <div><label>رقم واتساب (بصيغة 213...)</label><input id="sWhatsapp" value="${s.whatsapp || ''}" /></div>
+      <div><label>رابط فيسبوك</label><input id="sFb" value="${s.facebookUrl || ''}" /></div>
+      <div><label>رابط إنستغرام</label><input id="sIg" value="${s.instagramUrl || ''}" /></div>
+      <div><label>كلمة مرور جديدة للوحة التحكم (اختياري)</label><input type="password" id="sPass" placeholder="اتركه فارغًا لعدم التغيير" /></div>
+      <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">حفظ الإعدادات ✅</button></div>
+    </form>
+  `;
+  document.getElementById('settingsForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storeName: document.getElementById('sName').value,
+        metaPixelId: document.getElementById('sPixel').value,
+        heroTitle: document.getElementById('sHeroTitle').value,
+        heroSubtitle: document.getElementById('sHeroSub').value,
+        promoBanner: document.getElementById('sPromo').value,
+        guaranteeBadge: document.getElementById('sGuarantee').value,
+        phone: document.getElementById('sPhone').value,
+        whatsapp: document.getElementById('sWhatsapp').value,
+        facebookUrl: document.getElementById('sFb').value,
+        instagramUrl: document.getElementById('sIg').value,
+        newPassword: document.getElementById('sPass').value
+      })
+    });
+    if (res.ok) {
+      alert('تم حفظ الإعدادات بنجاح ✅');
+      initAdmin();
+    }
+  });
+}
+
+initAdmin();

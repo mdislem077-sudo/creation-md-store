@@ -1,0 +1,458 @@
+let STORE_DATA = null;
+let pixelInitialized = false;
+
+function initMetaPixel(pixelId) {
+  if (!pixelId || pixelInitialized) return;
+  pixelInitialized = true;
+  !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+  n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+  n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+  t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+  document,'script','https://connect.facebook.net/en_US/fbevents.js');
+  window.fbq('init', pixelId);
+  window.fbq('track', 'PageView');
+}
+
+function trackPixel(event, params) {
+  if (typeof window.fbq === 'function') {
+    window.fbq('track', event, params || {});
+  }
+}
+
+const STATUS_LABELS = {
+  pending: 'جديد / قيد التأكيد',
+  confirmed: 'مؤكدة',
+  shipped: 'في التوصيل',
+  delivered: 'تم التسليم',
+  cancelled: 'ملغاة'
+};
+
+async function loadStore() {
+  const res = await fetch('/api/store');
+  STORE_DATA = await res.json();
+  const s = STORE_DATA.settings;
+
+  document.title = `${s.storeName} — متجر الجبب النسائية`;
+  document.getElementById('brandName').textContent = s.storeName;
+  document.getElementById('footerBrand').textContent = s.storeName;
+  document.getElementById('promoBar').textContent = s.promoBanner || '';
+
+  const contactDiv = document.getElementById('footerContact');
+  contactDiv.innerHTML = '<h4>تواصل معنا</h4>';
+  if (s.phone) contactDiv.innerHTML += `<a href="tel:${s.phone}">📞 الهاتف: ${s.phone}</a>`;
+  if (s.whatsapp) contactDiv.innerHTML += `<a href="https://wa.me/${s.whatsapp}" target="_blank">💬 واتساب مباشر</a>`;
+  if (s.facebookUrl) contactDiv.innerHTML += `<a href="${s.facebookUrl}" target="_blank">📘 صفحة فيسبوك</a>`;
+  if (s.instagramUrl) contactDiv.innerHTML += `<a href="${s.instagramUrl}" target="_blank">📸 إنستغرام</a>`;
+
+  initMetaPixel(s.metaPixelId);
+  route();
+}
+
+function navigate(url) {
+  history.pushState({}, '', url);
+  window.scrollTo(0, 0);
+  route();
+}
+
+window.addEventListener('popstate', route);
+document.addEventListener('click', e => {
+  const link = e.target.closest('a');
+  if (link && link.getAttribute('href')?.startsWith('/') && !link.getAttribute('href').startsWith('/admin') && !link.target) {
+    e.preventDefault();
+    navigate(link.getAttribute('href'));
+  }
+});
+
+function route() {
+  if (!STORE_DATA) return;
+  const path = window.location.pathname;
+  if (path.startsWith('/product/')) {
+    const id = path.split('/product/')[1];
+    renderProduct(id);
+  } else if (path === '/track-order') {
+    renderTrackOrder();
+  } else {
+    renderHome();
+  }
+}
+
+function renderHome() {
+  const { settings, products } = STORE_DATA;
+  const app = document.getElementById('app');
+
+  const cardsHtml = products.map(p => {
+    const mainImg = p.colors?.[0]?.image || '';
+    const discount = p.oldPrice && p.oldPrice > p.price
+      ? Math.round(((p.oldPrice - p.price) / p.oldPrice) * 100)
+      : 0;
+    const dots = (p.colors || []).map(c => `<span class="swatch-dot" title="${c.name}" style="background:${c.hex || '#5b1e4d'}"></span>`).join('');
+    return `
+      <article class="card">
+        <a href="/product/${p.id}" class="card-img-wrap">
+          <img src="${mainImg}" alt="${p.name}" loading="lazy" />
+          ${p.featured ? '<span class="badge-featured">مميز</span>' : ''}
+          ${discount ? `<span class="badge-discount">-${discount}%</span>` : ''}
+        </a>
+        <div class="card-body">
+          <a href="/product/${p.id}" class="card-title">${p.name}</a>
+          <div class="price-row">
+            <span class="price-now">${p.price} دج</span>
+            ${p.oldPrice ? `<span class="price-old">${p.oldPrice} دج</span>` : ''}
+          </div>
+          <div class="swatch-preview">${dots}</div>
+          <div style="font-size:12px;color:var(--muted);">المقاسات: ${(p.sizes || []).join(' - ')}</div>
+          <a href="/product/${p.id}" class="btn btn-primary" style="margin-top:auto;">اطلب الآن</a>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  app.innerHTML = `
+    <section class="hero">
+      <h1>${settings.heroTitle}</h1>
+      <p>${settings.heroSubtitle}</p>
+      <div class="guarantee-pill">${settings.guaranteeBadge}</div>
+    </section>
+    <div class="section-title">
+      <span>الموديلات المتوفرة (${products.length})</span>
+    </div>
+    <section class="products-grid">${cardsHtml}</section>
+  `;
+}
+
+function renderProduct(id) {
+  const product = STORE_DATA.products.find(p => String(p.id) === String(id));
+  const app = document.getElementById('app');
+  if (!product) {
+    app.innerHTML = `<div class="track-card" style="text-align:center;"><h2>المنتج غير موجود</h2><br><a href="/" class="btn btn-primary">العودة للمتجر</a></div>`;
+    return;
+  }
+
+  trackPixel('ViewContent', {
+    content_ids: [product.id],
+    content_name: product.name,
+    content_type: 'product',
+    value: product.price,
+    currency: 'DZD'
+  });
+
+  const colors = product.colors || [];
+  let selectedColorIdx = Math.max(0, colors.findIndex(c => c.inStock !== false));
+  let selectedSize = (product.sizes || [])[0] || '';
+  let qty = 1;
+  let deliveryType = 'home';
+
+  const discount = product.oldPrice && product.oldPrice > product.price
+    ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100)
+    : 0;
+
+  const wilayaOptions = STORE_DATA.wilayas.map(w =>
+    `<option value="${w.code}">${String(w.code).padStart(2, '0')} - ${w.name}</option>`
+  ).join('');
+
+  app.innerHTML = `
+    <div style="margin-bottom:14px;font-size:13px;color:var(--muted);">
+      <a href="/">الرئيسية</a> / <span>${product.name}</span>
+    </div>
+    <div class="product-layout">
+      <div>
+        <div class="gallery-main">
+          <img id="mainProductImg" src="${colors[selectedColorIdx]?.image || ''}" alt="${product.name}" />
+        </div>
+        <div class="gallery-thumbs" id="galleryThumbs">
+          ${colors.map((c, idx) => `
+            <button type="button" class="thumb-btn ${idx === selectedColorIdx ? 'active' : ''}" data-idx="${idx}">
+              <img src="${c.image}" alt="${c.name}" />
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="detail-card">
+        <h1 class="detail-title">${product.name}</h1>
+        ${product.fabric ? `<div class="detail-fabric">✨ ${product.fabric}</div>` : ''}
+        <div class="price-row" style="margin-bottom:10px;">
+          <span class="price-now" style="font-size:24px;">${product.price} دج</span>
+          ${product.oldPrice ? `<span class="price-old">${product.oldPrice} دج</span>` : ''}
+          ${discount ? `<span class="badge-discount" style="position:static;">خصم ${discount}%</span>` : ''}
+        </div>
+        ${product.description ? `<p class="detail-desc">${product.description}</p>` : ''}
+
+        <div class="guarantee-hero-box">
+          <div class="guarantee-hero-title">🛡️ البيع بالضمان الكامل — ثقتك أولاً</div>
+          <div class="guarantee-hero-text">
+            تفتحي الطرد وتتاكدي من جودة القماش والطرز قدام الليفرور قبل ما تخلصي! ✨ السلعة توصلك كيما راهي في الصورة بالضبط.
+          </div>
+        </div>
+
+        <div class="trust-grid-3">
+          <div class="trust-mini-card"><span>📦</span>فتحي وشوفي قبل الدفع</div>
+          <div class="trust-mini-card"><span>🔄</span>تبديل المقاس مضمون</div>
+          <div class="trust-mini-card"><span>🚚</span>توصيل 58 ولاية (24–48سا)</div>
+        </div>
+
+        ${String(product.id) === '253174' ? `
+          <div class="yennayer-highlights">
+            <h4>✨ مميزات موديل يناير الحصري:</h4>
+            <ul>
+              <li>✅ قطيفة رويال ثقيلة ودافئة ما تشفش وتدوم مع الغسيل</li>
+              <li>✅ طرز قبائلي متقن على الصدر والأكمام + حزام مضفور فاخر</li>
+              <li>✅ متوفر بـ 7 ألوان راقية ومقاسات من 38 إلى 48</li>
+            </ul>
+          </div>
+        ` : `
+          <div class="yennayer-highlights">
+            <h4>✨ مميزات ${product.name}:</h4>
+            <ul>
+              <li>✅ ${product.fabric || 'قماش قطيفة عالية الجودة'} — مريح وأنيق وتصوير مطابق للواقع</li>
+              <li>✅ متوفر بـ ${colors.length} ألوان راقية ومقاسات: ${(product.sizes || []).join(' - ')}</li>
+              <li>✅ البيع بالضمان: تفتحي الطرد وتتاكدي من الجودة قبل الدفع</li>
+            </ul>
+          </div>
+        `}
+
+        <span class="option-label">اللون: <strong id="colorLabel">${colors[selectedColorIdx]?.name || ''}</strong></span>
+        <div class="options-row" id="colorOptions">
+          ${colors.map((c, idx) => `
+            <button type="button" class="color-card-btn ${idx === selectedColorIdx ? 'active' : ''}" data-idx="${idx}" ${c.inStock === false ? 'disabled' : ''}>
+              <img src="${c.image}" alt="${c.name}" loading="lazy" />
+              <span>${c.name}</span>
+            </button>
+          `).join('')}
+        </div>
+
+        <span class="option-label">المقاس: <strong id="sizeLabel">${selectedSize}</strong></span>
+        <div class="options-row" id="sizeOptions">
+          ${(product.sizes || []).map((s, idx) => `
+            <button type="button" class="pill-btn ${idx === 0 ? 'active' : ''}" data-size="${s}">${s}</button>
+          `).join('')}
+        </div>
+
+        <div class="order-box">
+          <h3>اطلب الآن (الدفع عند الاستلام)</h3>
+          <div id="orderFeedback"></div>
+          <form id="orderForm">
+            <div class="form-grid">
+              <div class="field">
+                <label>الاسم واللقب *</label>
+                <input type="text" id="customerName" required placeholder="مثال: سارة بن علي" />
+              </div>
+              <div class="field">
+                <label>رقم الهاتف *</label>
+                <input type="tel" id="customerPhone" required placeholder="05 / 06 / 07 ..." />
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label>الولاية (58 ولاية) *</label>
+                <select id="wilayaSelect" required>
+                  <option value="">اختر ولايتك...</option>
+                  ${wilayaOptions}
+                </select>
+              </div>
+              <div class="field">
+                <label>البلدية *</label>
+                <input type="text" id="communeInput" required placeholder="اكتب اسم البلدية" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label>طريقة التوصيل</label>
+              <div class="delivery-radios">
+                <div class="radio-card active" data-type="home">
+                  <span>🏠 التوصيل للمنزل</span>
+                  <span id="homeFeeLabel">-- دج</span>
+                </div>
+                <div class="radio-card" data-type="office">
+                  <span>🏢 التوصيل للمكتب</span>
+                  <span id="officeFeeLabel">-- دج</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field" id="addressWrap">
+              <label>العنوان الكامل</label>
+              <input type="text" id="addressInput" placeholder="الحي / الشارع (اختياري للمكتب)" />
+            </div>
+
+            <div class="field">
+              <label>الكمية</label>
+              <div class="qty-wrap">
+                <button type="button" id="qtyMinus">-</button>
+                <span id="qtyValue">1</span>
+                <button type="button" id="qtyPlus">+</button>
+              </div>
+            </div>
+
+            <div class="summary-box">
+              <div class="summary-line"><span>سعر المنتج (<span id="sumQty">1</span>):</span><strong id="sumProduct">${product.price} دج</strong></div>
+              <div class="summary-line"><span>سعر التوصيل:</span><strong id="sumShipping">اختر الولاية</strong></div>
+              <div class="summary-line summary-total"><span>المجموع الكلي:</span><span id="sumTotal">${product.price} دج</span></div>
+            </div>
+
+            <div class="alert alert-success" style="font-size:12px;margin-bottom:10px;">
+              🛡️ <strong>البيع بالضمان:</strong> تفتحي وتتاكدي من جودة الجبة قبل ما تخلصي الليفرور ✅
+            </div>
+            <button type="submit" class="btn btn-primary" id="submitOrderBtn">تأكيد الطلب الآن ✅</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  `;
+
+  function selectColor(idx) {
+    selectedColorIdx = idx;
+    const c = colors[idx];
+    document.getElementById('mainProductImg').src = c.image;
+    document.getElementById('colorLabel').textContent = c.name;
+    document.querySelectorAll('#colorOptions .color-card-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.idx) === idx));
+    document.querySelectorAll('#galleryThumbs .thumb-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.idx) === idx));
+  }
+
+  document.getElementById('colorOptions').addEventListener('click', e => {
+    const btn = e.target.closest('.color-card-btn');
+    if (btn && !btn.disabled) selectColor(Number(btn.dataset.idx));
+  });
+  document.getElementById('galleryThumbs').addEventListener('click', e => {
+    const btn = e.target.closest('.thumb-btn');
+    if (btn) selectColor(Number(btn.dataset.idx));
+  });
+
+  document.getElementById('sizeOptions').addEventListener('click', e => {
+    const btn = e.target.closest('.pill-btn');
+    if (!btn) return;
+    selectedSize = btn.dataset.size;
+    document.getElementById('sizeLabel').textContent = selectedSize;
+    document.querySelectorAll('#sizeOptions .pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+  });
+
+  function updateSummary() {
+    const wCode = Number(document.getElementById('wilayaSelect').value);
+    const w = STORE_DATA.wilayas.find(x => x.code === wCode);
+    const prodSub = product.price * qty;
+    document.getElementById('qtyValue').textContent = qty;
+    document.getElementById('sumQty').textContent = qty;
+    document.getElementById('sumProduct').textContent = `${prodSub} دج`;
+
+    if (w) {
+      document.getElementById('homeFeeLabel').textContent = `${w.homePrice} دج`;
+      document.getElementById('officeFeeLabel').textContent = `${w.officePrice} دج`;
+      const ship = deliveryType === 'office' ? w.officePrice : w.homePrice;
+      document.getElementById('sumShipping').textContent = `${ship} دج`;
+      document.getElementById('sumTotal').textContent = `${prodSub + ship} دج`;
+    } else {
+      document.getElementById('homeFeeLabel').textContent = '-- دج';
+      document.getElementById('officeFeeLabel').textContent = '-- دج';
+      document.getElementById('sumShipping').textContent = 'اختر الولاية';
+      document.getElementById('sumTotal').textContent = `${prodSub} دج`;
+    }
+  }
+
+  document.getElementById('wilayaSelect').addEventListener('change', updateSummary);
+  document.querySelectorAll('.radio-card').forEach(card => {
+    card.addEventListener('click', () => {
+      deliveryType = card.dataset.type;
+      document.querySelectorAll('.radio-card').forEach(c => c.classList.toggle('active', c === card));
+      updateSummary();
+    });
+  });
+  document.getElementById('qtyMinus').addEventListener('click', () => { if (qty > 1) { qty--; updateSummary(); } });
+  document.getElementById('qtyPlus').addEventListener('click', () => { if (qty < 10) { qty++; updateSummary(); } });
+
+  document.getElementById('orderForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = document.getElementById('submitOrderBtn');
+    const fb = document.getElementById('orderFeedback');
+    fb.innerHTML = '';
+    btn.disabled = true;
+    btn.textContent = 'جاري تسجيل الطلب...';
+
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: product.id,
+          customerName: document.getElementById('customerName').value,
+          phone: document.getElementById('customerPhone').value,
+          wilayaCode: document.getElementById('wilayaSelect').value,
+          commune: document.getElementById('communeInput').value,
+          deliveryType,
+          address: document.getElementById('addressInput').value,
+          color: colors[selectedColorIdx]?.name || '',
+          size: selectedSize,
+          quantity: qty
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        fb.innerHTML = `<div class="alert alert-error">${data.error || 'حدث خطأ'}</div>`;
+        btn.disabled = false;
+        btn.textContent = 'تأكيد الطلب الآن ✅';
+        return;
+      }
+
+      trackPixel('Purchase', {
+        content_ids: [product.id],
+        content_name: product.name,
+        content_type: 'product',
+        value: data.order.totalPrice,
+        currency: 'DZD'
+      });
+
+      document.querySelector('.order-box').innerHTML = `
+        <div class="alert alert-success" style="padding:18px;line-height:1.8;">
+          <h3 style="color:var(--success);margin-bottom:8px;">🎉 تم استلام طلبك بنجاح!</h3>
+          <p><strong>رقم التتبع:</strong> ${data.order.id}</p>
+          <p><strong>المنتج:</strong> ${data.order.productName} (${data.order.color} / ${data.order.size})</p>
+          <p><strong>المجموع مع التوصيل:</strong> ${data.order.totalPrice} دج (الدفع عند الاستلام)</p>
+          <p style="margin-top:8px;">سيتصل بك فريقنا قريبًا لتأكيد الشحن. يمكنك تتبع طلبك في أي وقت من صفحة <a href="/track-order" style="text-decoration:underline;font-weight:700;">تتبع طلبي</a>.</p>
+        </div>
+      `;
+    } catch {
+      fb.innerHTML = `<div class="alert alert-error">تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى</div>`;
+      btn.disabled = false;
+      btn.textContent = 'تأكيد الطلب الآن ✅';
+    }
+  });
+}
+
+function renderTrackOrder() {
+  const app = document.getElementById('app');
+  app.innerHTML = `
+    <div class="track-card">
+      <h2 style="margin-bottom:8px;">تتبع حالة طلبك</h2>
+      <p style="font-size:14px;color:var(--muted);margin-bottom:16px;">أدخلي رقم الطلب (مثل CMD-1001) أو رقم الهاتف المستعمل في الطلب.</p>
+      <form id="trackForm" style="display:flex;gap:8px;margin-bottom:16px;">
+        <input type="text" id="trackInput" required placeholder="رقم الطلب أو رقم الهاتف..." style="flex:1;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;font-family:inherit;" />
+        <button type="submit" class="btn btn-primary" style="width:auto;">بحث</button>
+      </form>
+      <div id="trackResults"></div>
+    </div>
+  `;
+  document.getElementById('trackForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const q = document.getElementById('trackInput').value.trim();
+    const out = document.getElementById('trackResults');
+    out.innerHTML = 'جاري البحث...';
+    const res = await fetch(`/api/orders/track?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    if (!data.orders || !data.orders.length) {
+      out.innerHTML = '<div class="alert alert-error">لم يتم العثور على أي طلب مطابق.</div>';
+      return;
+    }
+    out.innerHTML = data.orders.map(o => `
+      <div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong>${o.id}</strong>
+          <span class="status-badge">${STATUS_LABELS[o.status] || o.status}</span>
+        </div>
+        <div style="font-size:14px;">${o.productName} (${o.color} - ${o.size}) × ${o.quantity}</div>
+        <div style="font-size:13px;color:var(--muted);">الولاية: ${o.wilayaName} • المجموع: <strong>${o.totalPrice} دج</strong></div>
+      </div>
+    `).join('');
+  });
+}
+
+loadStore();
