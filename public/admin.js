@@ -1,5 +1,105 @@
 let ADMIN_DATA = null;
 let ACTIVE_TAB = 'orders';
+let pollTimer = null;
+let lastKnownOrderId = null;
+let lastKnownAbandonedId = null;
+let audioCtx = null;
+
+function playChime(isOrder = true) {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const notes = isOrder ? [587.33, 880, 1174.66] : [523.25, 659.25];
+    notes.forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.11);
+      gain.gain.setValueAtTime(0.18, now + i * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.35);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.36);
+    });
+  } catch {}
+}
+
+function showLiveToast(title, body) {
+  const toast = document.getElementById('liveToast');
+  if (toast) {
+    toast.innerHTML = `<div>${title}</div><div style="font-size:12px;font-weight:400;margin-top:3px;">${body}</div>`;
+    toast.style.display = 'block';
+    setTimeout(() => { toast.style.display = 'none'; }, 7000);
+  }
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification(title, { body, icon: '/icon-192.png' });
+    } catch {}
+  }
+}
+
+function updateNotifBtnState() {
+  const btn = document.getElementById('enableNotifBtn');
+  if (!btn || !('Notification' in window)) return;
+  btn.style.display = 'inline-block';
+  if (Notification.permission === 'granted') {
+    btn.textContent = '🔔 الإشعارات مفعّلة ✅';
+    btn.style.background = 'rgba(255,255,255,0.2)';
+  } else {
+    btn.textContent = '🔔 تفعيل الإشعارات';
+    btn.style.background = '#15803d';
+  }
+}
+
+document.getElementById('enableNotifBtn')?.addEventListener('click', async () => {
+  playChime(true);
+  if ('Notification' in window && Notification.permission !== 'granted') {
+    await Notification.requestPermission();
+  }
+  updateNotifBtnState();
+});
+
+function startLivePolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    try {
+      const res = await fetch('/api/admin/data');
+      if (!res.ok) return;
+      const fresh = await res.json();
+      const newestOrder = fresh.orders?.[0];
+      const newestAbn = fresh.abandonedCarts?.[0];
+
+      let changed = false;
+      if (newestOrder && newestOrder.id !== lastKnownOrderId) {
+        if (lastKnownOrderId !== null) {
+          playChime(true);
+          showLiveToast('🎉 طلبية جديدة!', `${newestOrder.customerName} (${newestOrder.wilayaName}) — ${newestOrder.productName} | ${newestOrder.totalPrice} دج`);
+        }
+        lastKnownOrderId = newestOrder.id;
+        changed = true;
+      }
+      if (newestAbn && newestAbn.id !== lastKnownAbandonedId) {
+        if (lastKnownAbandonedId !== null) {
+          playChime(false);
+          showLiveToast('🛒 سلة متروكة جديدة!', `${newestAbn.customerName || 'زائر'} ${newestAbn.phone || ''} — ${newestAbn.productName}`);
+        }
+        lastKnownAbandonedId = newestAbn.id;
+        changed = true;
+      }
+      if (changed || (fresh.orders?.length !== ADMIN_DATA?.orders?.length) || (fresh.abandonedCarts?.length !== ADMIN_DATA?.abandonedCarts?.length)) {
+        ADMIN_DATA = fresh;
+        // Avoid wiping an open modal
+        if (!document.querySelector('.modal-bg')) {
+          renderDashboard();
+        }
+      }
+    } catch {}
+  }, 15000);
+}
 
 const ORDER_STATUSES = [
   { value: 'pending', label: 'جديد / قيد التأكيد' },
@@ -12,11 +112,16 @@ const ORDER_STATUSES = [
 async function initAdmin() {
   const res = await fetch('/api/admin/data');
   if (res.status === 401) {
+    if (pollTimer) clearInterval(pollTimer);
     renderLogin();
     return;
   }
   ADMIN_DATA = await res.json();
+  lastKnownOrderId = ADMIN_DATA.orders?.[0]?.id || '';
+  lastKnownAbandonedId = ADMIN_DATA.abandonedCarts?.[0]?.id || '';
   document.getElementById('logoutBtn').style.display = 'inline-block';
+  updateNotifBtnState();
+  startLivePolling();
   renderDashboard();
 }
 
@@ -547,8 +652,13 @@ function renderSettingsTab() {
       <div><label>رابط إنستغرام</label><input id="sIg" value="${s.instagramUrl || ''}" /></div>
       <div><label>رابط Ecotrack</label><input id="sEcoUrl" value="${s.ecotrackUrl || 'https://allolivraison.ecotrack.dz'}" /></div>
       <div><label>Ecotrack API Token ${s.ecotrackConfigured ? '(مضبوط ✅)' : ''}</label><input type="password" id="sEcoToken" placeholder="اتركه فارغًا للإبقاء على التوكن الحالي" /></div>
+      <div><label>Telegram Bot Token ${s.telegramConfigured ? '(مضبوط ✅)' : ''}</label><input type="password" id="sTgToken" placeholder="من @BotFather (اختياري)" /></div>
+      <div><label>Telegram Chat ID</label><input id="sTgChat" value="${s.telegramChatId || ''}" placeholder="رقم حسابك أو مجموعتك في تيليغرام" /></div>
       <div><label>كلمة مرور جديدة للوحة التحكم (اختياري)</label><input type="password" id="sPass" placeholder="اتركه فارغًا لعدم التغيير" /></div>
-      <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">حفظ الإعدادات ✅</button></div>
+      <div style="display:flex;align-items:flex-end;gap:8px;">
+        <button type="button" class="btn btn-outline" id="testTgBtn" style="white-space:nowrap;">🧪 تجربة تيليغرام</button>
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">حفظ الإعدادات ✅</button>
+      </div>
     </form>
   `;
   document.getElementById('settingsForm').addEventListener('submit', async e => {
@@ -569,6 +679,8 @@ function renderSettingsTab() {
         instagramUrl: document.getElementById('sIg').value,
         ecotrackUrl: document.getElementById('sEcoUrl').value,
         ecotrackToken: document.getElementById('sEcoToken').value,
+        telegramBotToken: document.getElementById('sTgToken').value,
+        telegramChatId: document.getElementById('sTgChat').value,
         newPassword: document.getElementById('sPass').value
       })
     });
@@ -576,6 +688,12 @@ function renderSettingsTab() {
       alert('تم حفظ الإعدادات بنجاح ✅');
       initAdmin();
     }
+  });
+  document.getElementById('testTgBtn')?.addEventListener('click', async () => {
+    const r = await fetch('/api/admin/telegram/test', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) { alert(d.error || 'فشل إرسال إشعار تيليغرام'); return; }
+    alert('تم إرسال رسالة التجربة إلى تيليغرام بنجاح ✅');
   });
 }
 
