@@ -1,0 +1,161 @@
+const GH = 'https://raw.githubusercontent.com/mdislem077-sudo/requirements.txt/main';
+
+function getInitialData() {
+  return {
+    lastOrderNumber: 1000,
+    settings: {
+      storeName: 'création md',
+      heroTitle: 'تشكيلة الجبب الشتوية الفاخرة',
+      heroSubtitle: 'قطيفة ثقيلة وتطريز متقن تليق بإطلالتك في كل مناسبة',
+      guaranteeBadge: 'حق فتح الطرد والمعاينة قبل الدفع ✅ • ضمان تبديل المقاس 🔄',
+      promoBanner: '🚚 التوصيل السريع لـ 58 ولاية خلال 24-48 ساعة • الدفع عند الاستلام',
+      phone: '0550000000',
+      whatsapp: '213550000000',
+      facebookUrl: 'https://www.facebook.com/profile.php?id=61579499931646',
+      instagramUrl: 'https://www.instagram.com/_creation_md_/',
+      metaPixelId: '1454649836744235',
+      adminPassword: process.env.ADMIN_PASSWORD || 'admin2026'
+    },
+    products: [
+      {
+        id: '253177',
+        name: 'جبة طرز + استراس قطيفة ثقيلة',
+        price: 3400,
+        oldPrice: null,
+        featured: true,
+        active: true,
+        fabric: 'قطيفة رويال ثقيلة ودافئة',
+        description: 'جبة نسائية فاخرة من القطيفة الثقيلة بتطريز ذهبي متقن وأحجار استراس ثابتة. قصّة مريحة وأنيقة للمناسبات والاستقبالات، مع حق فتح الطرد والمعاينة قبل الدفع.',
+        sizes: ['3XL', '4XL', '5XL', '6XL', '7XL'],
+        colors: [
+          { name: 'أوبارجين', hex: '#5b1e4d', image: `${GH}/tarz_aubergine.webp`, inStock: true },
+          { name: 'أحمر', hex: '#991b1b', image: `${GH}/tarz_red.webp`, inStock: true },
+          { name: 'بني', hex: '#6b4226', image: `${GH}/tarz_brown.webp`, inStock: true },
+          { name: 'أزرق ملكي', hex: '#1d4ed8', image: `${GH}/tarz_blue.webp`, inStock: true },
+          { name: 'أخضر', hex: '#15803d', image: `${GH}/tarz_green.webp`, inStock: true },
+          { name: 'أزرق ليلي', hex: '#1e293b', image: `${GH}/tarz_navy.webp`, inStock: true }
+        ]
+      },
+      {
+        id: '253174',
+        name: 'جبة يناير + حزام (جودة عالية)',
+        price: 4200,
+        oldPrice: 4800,
+        featured: true,
+        active: true,
+        fabric: 'قطيفة رويال ممتازة + حزام مضفور',
+        description: 'جبة يناير بتفاصيل قبائلية أصيلة وألوان زاهية مع حزام أنيق يبرز القوام. قماش قطيفة ثقيل وناعم لا يشف، مع ضمان تبديل المقاس وحق المعاينة قبل الدفع.',
+        sizes: ['38', '40', '42', '44', '46', '48'],
+        colors: [
+          { name: 'أخضر ميليتير', hex: '#3f6212', image: `${GH}/yennayer_militaire.webp`, inStock: true },
+          { name: 'أسود', hex: '#111827', image: `${GH}/yennayer_black.webp`, inStock: true },
+          { name: 'أحمر', hex: '#b91c1c', image: `${GH}/yennayer_red.webp`, inStock: true },
+          { name: 'أخضر زيتوني', hex: '#657c3a', image: `${GH}/yennayer_olive.webp`, inStock: true },
+          { name: 'وردي', hex: '#db2777', image: `${GH}/yennayer_pink.webp`, inStock: true },
+          { name: 'أخضر بوتي', hex: '#064e3b', image: `${GH}/yennayer_vert_bouteille.webp`, inStock: true },
+          { name: 'أزرق', hex: '#2563eb', image: `${GH}/yennayer_blue.webp`, inStock: true }
+        ]
+      },
+      {
+        id: '253180',
+        name: 'جبة manche evasé قطيفة فاخرة',
+        price: 2600,
+        oldPrice: 3200,
+        featured: true,
+        active: true,
+        fabric: 'قطيفة ناعمة دافئة',
+        description: 'جبة بأكمام إيفازي واسعة (Manche Évasé) وتطريز ذهبي راقٍ على الصدر، تجمع بين الراحة والأناقة اليومية والمناسبات، متوفرة بـ 6 ألوان ومقاسات كبيرة.',
+        sizes: ['2XL', '3XL', '4XL', '5XL'],
+        colors: [
+          { name: 'أوبارجين', hex: '#5b1e4d', image: `${GH}/evase_aubergine.webp`, inStock: true },
+          { name: 'أسود', hex: '#111827', image: `${GH}/evase_black.webp`, inStock: true },
+          { name: 'أخضر', hex: '#15803d', image: `${GH}/evase_green.webp`, inStock: true },
+          { name: 'أزرق', hex: '#1d4ed8', image: `${GH}/evase_blue.webp`, inStock: true },
+          { name: 'أزرق ليلي', hex: '#1e293b', image: `${GH}/evase_navy.webp`, inStock: true },
+          { name: 'أحمر', hex: '#991b1b', image: `${GH}/evase_red.webp`, inStock: true }
+        ]
+      },
+      {
+        id: '253168',
+        name: 'جبة SAHRA',
+        price: 2400,
+        oldPrice: null,
+        featured: false,
+        active: true,
+        fabric: 'قطيفة خفيفة مريحة',
+        description: 'موديل SAHRA بتصميم عصري ولمسة أنثوية مريحة للبيت والعرضات. اختاري لونك ومقاسك واطلبي مباشرة مع الدفع عند الاستلام وحق فتح الطرد قبل الدفع.',
+        sizes: ['XL', '2XL', '3XL', '4XL'],
+        colors: [
+          { name: 'أحمر', hex: '#b91c1c', image: `${GH}/sahra_red.webp`, inStock: true },
+          { name: 'أوبارجين', hex: '#5b1e4d', image: `${GH}/sahra_aubergine.webp`, inStock: true },
+          { name: 'أخضر', hex: '#15803d', image: `${GH}/sahra_green.webp`, inStock: true },
+          { name: 'أزرق', hex: '#1d4ed8', image: `${GH}/sahra_blue.webp`, inStock: true },
+          { name: 'أسود', hex: '#111827', image: `${GH}/sahra_black.webp`, inStock: true }
+        ]
+      }
+    ],
+    orders: [],
+    wilayas: [
+      { code: 1, name: 'أدرار', officePrice: 850, homePrice: 1250 },
+      { code: 2, name: 'الشلف', officePrice: 350, homePrice: 650 },
+      { code: 3, name: 'الأغواط', officePrice: 500, homePrice: 850 },
+      { code: 4, name: 'أم البواقي', officePrice: 400, homePrice: 700 },
+      { code: 5, name: 'باتنة', officePrice: 350, homePrice: 650 },
+      { code: 6, name: 'بجاية', officePrice: 350, homePrice: 650 },
+      { code: 7, name: 'بسكرة', officePrice: 450, homePrice: 750 },
+      { code: 8, name: 'بشار', officePrice: 650, homePrice: 1050 },
+      { code: 9, name: 'البليدة', officePrice: 300, homePrice: 550 },
+      { code: 10, name: 'البويرة', officePrice: 350, homePrice: 650 },
+      { code: 11, name: 'تمنراست', officePrice: 900, homePrice: 1450 },
+      { code: 12, name: 'تبسة', officePrice: 450, homePrice: 750 },
+      { code: 13, name: 'تلمسان', officePrice: 400, homePrice: 750 },
+      { code: 14, name: 'تيارت', officePrice: 400, homePrice: 700 },
+      { code: 15, name: 'تيزي وزو', officePrice: 350, homePrice: 650 },
+      { code: 16, name: 'الجزائر', officePrice: 200, homePrice: 400 },
+      { code: 17, name: 'الجلفة', officePrice: 450, homePrice: 750 },
+      { code: 18, name: 'جيجل', officePrice: 350, homePrice: 650 },
+      { code: 19, name: 'سطيف', officePrice: 300, homePrice: 650 },
+      { code: 20, name: 'سعيدة', officePrice: 450, homePrice: 750 },
+      { code: 21, name: 'سكيكدة', officePrice: 350, homePrice: 650 },
+      { code: 22, name: 'سيدي بلعباس', officePrice: 400, homePrice: 700 },
+      { code: 23, name: 'عنابة', officePrice: 350, homePrice: 650 },
+      { code: 24, name: 'قالمة', officePrice: 400, homePrice: 700 },
+      { code: 25, name: 'قسنطينة', officePrice: 350, homePrice: 650 },
+      { code: 26, name: 'المدية', officePrice: 350, homePrice: 650 },
+      { code: 27, name: 'مستغانم', officePrice: 350, homePrice: 650 },
+      { code: 28, name: 'المسيلة', officePrice: 400, homePrice: 700 },
+      { code: 29, name: 'معسكر', officePrice: 400, homePrice: 700 },
+      { code: 30, name: 'ورقلة', officePrice: 550, homePrice: 900 },
+      { code: 31, name: 'وهران', officePrice: 350, homePrice: 650 },
+      { code: 32, name: 'البيض', officePrice: 550, homePrice: 900 },
+      { code: 33, name: 'إليزي', officePrice: 950, homePrice: 1500 },
+      { code: 34, name: 'برج بوعريريج', officePrice: 350, homePrice: 650 },
+      { code: 35, name: 'بومرداس', officePrice: 300, homePrice: 550 },
+      { code: 36, name: 'الطارف', officePrice: 400, homePrice: 750 },
+      { code: 37, name: 'تندوف', officePrice: 950, homePrice: 1500 },
+      { code: 38, name: 'تيسمسيلت', officePrice: 400, homePrice: 700 },
+      { code: 39, name: 'الوادي', officePrice: 500, homePrice: 850 },
+      { code: 40, name: 'خنشلة', officePrice: 400, homePrice: 700 },
+      { code: 41, name: 'سوق أهراس', officePrice: 400, homePrice: 750 },
+      { code: 42, name: 'تيبازة', officePrice: 350, homePrice: 650 },
+      { code: 43, name: 'ميلة', officePrice: 350, homePrice: 650 },
+      { code: 44, name: 'عين الدفلى', officePrice: 350, homePrice: 650 },
+      { code: 45, name: 'النعامة', officePrice: 550, homePrice: 900 },
+      { code: 46, name: 'عين تموشنت', officePrice: 400, homePrice: 700 },
+      { code: 47, name: 'غرداية', officePrice: 550, homePrice: 900 },
+      { code: 48, name: 'غليزان', officePrice: 400, homePrice: 700 },
+      { code: 49, name: 'تيميمون', officePrice: 850, homePrice: 1250 },
+      { code: 50, name: 'برج باجي مختار', officePrice: 950, homePrice: 1500 },
+      { code: 51, name: 'أولاد جلال', officePrice: 500, homePrice: 850 },
+      { code: 52, name: 'بني عباس', officePrice: 700, homePrice: 1100 },
+      { code: 53, name: 'عين صالح', officePrice: 850, homePrice: 1300 },
+      { code: 54, name: 'عين قزام', officePrice: 950, homePrice: 1500 },
+      { code: 55, name: 'تقرت', officePrice: 550, homePrice: 900 },
+      { code: 56, name: 'جانت', officePrice: 950, homePrice: 1500 },
+      { code: 57, name: 'المغير', officePrice: 500, homePrice: 850 },
+      { code: 58, name: 'المنيعة', officePrice: 700, homePrice: 1100 }
+    ]
+  };
+}
+
+module.exports = { getInitialData };
