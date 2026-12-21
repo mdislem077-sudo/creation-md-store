@@ -107,6 +107,52 @@ function getTelegramConfig(store) {
   };
 }
 
+function sha256(val) {
+  return crypto.createHash('sha256').update(String(val || '').trim().toLowerCase()).digest('hex');
+}
+
+function sendCapiEvent(store, { eventName, eventId, sourceUrl, req, userData = {}, customData = {} }) {
+  const token = (process.env.META_CAPI_TOKEN || store.settings.metaCapiToken || '').trim();
+  const pixelId = (store.settings.metaPixelId || '').trim();
+  if (!token || !pixelId) return;
+
+  const cookies = parseCookies(req);
+  const clientIp = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+  const ua = req.headers['user-agent'] || '';
+
+  const uData = {
+    client_ip_address: clientIp || undefined,
+    client_user_agent: ua || undefined,
+    fbp: cookies._fbp || undefined,
+    fbc: cookies._fbc || undefined,
+    country: [sha256('dz')]
+  };
+  if (userData.phone) {
+    const p = userData.phone.startsWith('0') ? '213' + userData.phone.slice(1) : userData.phone;
+    uData.ph = [sha256(p)];
+  }
+  if (userData.name) uData.fn = [sha256(userData.name.split(' ')[0])];
+  if (userData.wilaya) uData.ct = [sha256(userData.wilaya)];
+
+  const payload = {
+    data: [{
+      event_name: eventName,
+      event_time: Math.floor(Date.now() / 1000),
+      event_id: eventId,
+      action_source: 'website',
+      event_source_url: sourceUrl || undefined,
+      user_data: uData,
+      custom_data: customData
+    }]
+  };
+
+  fetch(`https://graph.facebook.com/v21.0/${pixelId}/events?access_token=${encodeURIComponent(token)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }).catch(err => console.error('CAPI error:', err.message));
+}
+
 function sendTelegramNotification(store, text) {
   const { botToken, chatId } = getTelegramConfig(store);
   if (!botToken || !chatId) return Promise.resolve(false);
@@ -285,6 +331,14 @@ app.post('/api/track-view', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/capi', (req, res) => {
+  const { eventName, eventId, sourceUrl, customData } = req.body || {};
+  if (!eventName || !eventId) return res.json({ ok: false });
+  const store = readStore();
+  sendCapiEvent(store, { eventName, eventId, sourceUrl, req, customData: customData || {} });
+  res.json({ ok: true });
+});
+
 app.post('/api/abandoned', (req, res) => {
   const { sessionId, productId, productName, color, size, customerName, phone, wilayaName, commune } = req.body || {};
   const cleanPhone = String(phone || '').replace(/\s+/g, '');
@@ -382,6 +436,22 @@ app.post('/api/orders', (req, res) => {
     store,
     `🎉 طلبية جديدة (${order.id})!\n👤 الزبون: ${order.customerName}\n📞 الهاتف: ${order.phone}\n📍 الولاية: ${order.wilayaName} - ${order.commune}\n🚚 التوصيل: ${order.deliveryType === 'office' ? 'للمكتب' : 'للمنزل'}\n👗 المنتج: ${order.productName} (${order.color} / ${order.size}) × ${order.quantity}\n💰 المجموع: ${order.totalPrice} دج`
   );
+
+  sendCapiEvent(store, {
+    eventName: 'Purchase',
+    eventId: order.id,
+    sourceUrl: req.headers.referer || '',
+    req,
+    userData: { phone: order.phone, name: order.customerName, wilaya: order.wilayaName },
+    customData: {
+      content_ids: [order.productId],
+      content_name: order.productName,
+      content_type: 'product',
+      num_items: order.quantity,
+      value: order.totalPrice,
+      currency: 'DZD'
+    }
+  });
 
   const ordersWebhook = process.env.ORDERS_WEBHOOK_URL;
   if (ordersWebhook) {
