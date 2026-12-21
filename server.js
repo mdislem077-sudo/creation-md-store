@@ -55,10 +55,15 @@ function readStore() {
   if (!fs.existsSync(DATA_FILE)) {
     const { getInitialData } = require('./data/seed');
     const initial = getInitialData();
+    initial.abandonedCarts = [];
+    initial.dailyViews = {};
     writeStore(initial);
     return initial;
   }
-  return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  if (!Array.isArray(data.abandonedCarts)) data.abandonedCarts = [];
+  if (!data.dailyViews || typeof data.dailyViews !== 'object') data.dailyViews = {};
+  return data;
 }
 
 function writeStore(data) {
@@ -189,6 +194,62 @@ app.get('/api/desks', async (req, res) => {
   }
 });
 
+app.post('/api/track-view', (req, res) => {
+  const store = readStore();
+  const today = new Date().toISOString().slice(0, 10);
+  if (!store.dailyViews[today]) {
+    store.dailyViews[today] = { views: 0, visitors: [] };
+  }
+  store.dailyViews[today].views += 1;
+  const vid = String(req.body?.visitorId || req.ip || 'anon').slice(0, 40);
+  if (Array.isArray(store.dailyViews[today].visitors)) {
+    if (!store.dailyViews[today].visitors.includes(vid)) {
+      store.dailyViews[today].visitors.push(vid);
+    }
+  }
+  // Keep last 30 days only
+  const keys = Object.keys(store.dailyViews).sort();
+  if (keys.length > 30) {
+    keys.slice(0, keys.length - 30).forEach(k => delete store.dailyViews[k]);
+  }
+  writeStore(store);
+  res.json({ ok: true });
+});
+
+app.post('/api/abandoned', (req, res) => {
+  const { sessionId, productId, productName, color, size, customerName, phone, wilayaName, commune } = req.body || {};
+  const cleanPhone = String(phone || '').replace(/\s+/g, '');
+  if (!cleanPhone && !customerName) return res.json({ ok: false });
+
+  const store = readStore();
+  const key = cleanPhone || String(sessionId || '');
+  if (!key) return res.json({ ok: false });
+
+  const existingIdx = store.abandonedCarts.findIndex(a => (cleanPhone && a.phone === cleanPhone) || (sessionId && a.sessionId === sessionId));
+  const entry = {
+    id: existingIdx !== -1 ? store.abandonedCarts[existingIdx].id : `ABN-${Date.now()}`,
+    sessionId: String(sessionId || ''),
+    updatedAt: new Date().toISOString(),
+    productId: String(productId || ''),
+    productName: String(productName || ''),
+    color: String(color || ''),
+    size: String(size || ''),
+    customerName: String(customerName || '').trim(),
+    phone: cleanPhone,
+    wilayaName: String(wilayaName || ''),
+    commune: String(commune || '')
+  };
+
+  if (existingIdx !== -1) {
+    store.abandonedCarts[existingIdx] = entry;
+  } else {
+    store.abandonedCarts.unshift(entry);
+    if (store.abandonedCarts.length > 200) store.abandonedCarts = store.abandonedCarts.slice(0, 200);
+  }
+  writeStore(store);
+  res.json({ ok: true });
+});
+
 app.post('/api/orders', (req, res) => {
   const { productId, customerName, phone, wilayaCode, commune, deliveryType, address, color, size, quantity } = req.body;
 
@@ -239,6 +300,7 @@ app.post('/api/orders', (req, res) => {
   };
 
   store.orders.unshift(order);
+  store.abandonedCarts = store.abandonedCarts.filter(a => a.phone !== cleanPhone);
   writeStore(store);
 
   const ordersWebhook = process.env.ORDERS_WEBHOOK_URL;
@@ -298,12 +360,26 @@ app.post('/api/admin/logout', (req, res) => {
 app.get('/api/admin/data', requireAdmin, (req, res) => {
   const store = readStore();
   const eco = getEcotrackConfig(store);
+  const viewsChart = Object.keys(store.dailyViews).sort().map(date => ({
+    date,
+    views: store.dailyViews[date].views || 0,
+    visitors: Array.isArray(store.dailyViews[date].visitors) ? store.dailyViews[date].visitors.length : (Number(store.dailyViews[date].visitors) || 0)
+  }));
   res.json({
     settings: { ...store.settings, adminPassword: '', ecotrackUrl: eco.url, ecotrackConfigured: Boolean(eco.token) },
     products: store.products,
     orders: store.orders,
+    abandonedCarts: store.abandonedCarts,
+    viewsChart,
     wilayas: store.wilayas
   });
+});
+
+app.delete('/api/admin/abandoned/:id', requireAdmin, (req, res) => {
+  const store = readStore();
+  store.abandonedCarts = store.abandonedCarts.filter(a => a.id !== req.params.id);
+  writeStore(store);
+  res.json({ success: true });
 });
 
 app.post('/api/admin/orders/:id/ecotrack', requireAdmin, async (req, res) => {
