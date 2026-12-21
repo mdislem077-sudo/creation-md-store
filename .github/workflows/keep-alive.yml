@@ -1,0 +1,13 @@
+name: Keep Render Store Awake
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping store health endpoint
+        run: curl -fsS https://creation-md-store.onrender.com/health
