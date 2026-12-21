@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
+const { Pool } = require('pg');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -44,6 +45,54 @@ const sessions = new Map();
 const communesCache = new Map();
 let desksCache = null;
 
+// Optional PostgreSQL persistence (when DATABASE_URL is set)
+const pgPool = process.env.DATABASE_URL
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: process.env.DATABASE_URL.includes('localhost') ? false : { rejectUnauthorized: false }
+    })
+  : null;
+
+async function initDatabase() {
+  if (!pgPool) return;
+  try {
+    await pgPool.query(`
+      CREATE TABLE IF NOT EXISTS store_state (
+        id INTEGER PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    const res = await pgPool.query('SELECT data FROM store_state WHERE id = 1');
+    if (res.rows.length > 0 && res.rows[0].data) {
+      const dbData = res.rows[0].data;
+      if (!Array.isArray(dbData.abandonedCarts)) dbData.abandonedCarts = [];
+      if (!dbData.dailyViews || typeof dbData.dailyViews !== 'object') dbData.dailyViews = {};
+      const tmp = `${DATA_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(dbData, null, 2), 'utf8');
+      fs.renameSync(tmp, DATA_FILE);
+      console.log('Loaded store state from PostgreSQL');
+    } else {
+      const local = readStore();
+      await pgPool.query(
+        'INSERT INTO store_state (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = $1, updated_at = NOW()',
+        [local]
+      );
+      console.log('Seeded PostgreSQL store state');
+    }
+  } catch (err) {
+    console.error('PostgreSQL init error:', err.message);
+  }
+}
+
+function syncToPostgres(data) {
+  if (!pgPool) return;
+  pgPool.query(
+    'INSERT INTO store_state (id, data, updated_at) VALUES (1, $1, NOW()) ON CONFLICT (id) DO UPDATE SET data = $1, updated_at = NOW()',
+    [data]
+  ).catch(err => console.error('PostgreSQL sync error:', err.message));
+}
+
 function getEcotrackConfig(store) {
   return {
     url: (process.env.ECOTRACK_URL || store.settings.ecotrackUrl || 'https://allolivraison.ecotrack.dz').replace(/\/+$/, ''),
@@ -70,6 +119,7 @@ function writeStore(data) {
   const tmp = `${DATA_FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
   fs.renameSync(tmp, DATA_FILE);
+  syncToPostgres(data);
 }
 
 function parseCookies(req) {
@@ -590,7 +640,9 @@ app.get(['/admin', '/admin/*'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
-app.listen(PORT, () => {
-  readStore(); // ensure seeded
-  console.log(`création md store running at http://localhost:${PORT}`);
+initDatabase().finally(() => {
+  app.listen(PORT, () => {
+    readStore(); // ensure seeded
+    console.log(`création md store running at http://localhost:${PORT}`);
+  });
 });
