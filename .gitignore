@@ -1,0 +1,4 @@
+node_modules/
+data/store.json.tmp
+public/uploads/*
+!public/uploads/.gitkeep

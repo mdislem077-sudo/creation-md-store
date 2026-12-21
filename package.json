@@ -1,0 +1,13 @@
+{
+  "name": "creation-md-store",
+  "version": "1.0.0",
+  "description": "Algerian COD E-commerce Store & Admin Dashboard for création md",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1"
+  }
+}
