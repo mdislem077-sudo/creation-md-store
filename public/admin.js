@@ -369,7 +369,10 @@ function renderWilayasTab() {
   el.innerHTML = `
     <div class="toolbar">
       <h3>أسعار التوصيل لـ 58 ولاية (دج)</h3>
-      <button class="btn btn-primary" id="saveWilayasBtn">حفظ جميع الأسعار ✅</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-outline" id="syncEcoFeesBtn">🔄 مزامنة الأسعار من Ecotrack</button>
+        <button class="btn btn-primary" id="saveWilayasBtn">حفظ جميع الأسعار ✅</button>
+      </div>
     </div>
     <table>
       <thead><tr><th>الرقم</th><th>الولاية</th><th>سعر التوصيل للمكتب (دج)</th><th>سعر التوصيل للمنزل (دج)</th></tr></thead>
@@ -387,6 +390,23 @@ function renderWilayasTab() {
   `;
   document.querySelectorAll('.w-office').forEach(i => i.addEventListener('input', () => { ADMIN_DATA.wilayas[i.dataset.idx].officePrice = Number(i.value); }));
   document.querySelectorAll('.w-home').forEach(i => i.addEventListener('input', () => { ADMIN_DATA.wilayas[i.dataset.idx].homePrice = Number(i.value); }));
+  document.getElementById('syncEcoFeesBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('syncEcoFeesBtn');
+    btn.disabled = true;
+    btn.textContent = 'جاري المزامنة...';
+    const res = await fetch('/api/admin/wilayas/sync-ecotrack', { method: 'POST' });
+    const d = await res.json();
+    if (!res.ok) {
+      alert(d.error || 'فشل جلب الأسعار من Ecotrack');
+      btn.disabled = false;
+      btn.textContent = '🔄 مزامنة الأسعار من Ecotrack';
+      return;
+    }
+    ADMIN_DATA.wilayas = d.wilayas;
+    alert('تم تحديث أسعار التوصيل لـ 58 ولاية من Ecotrack بنجاح ✅');
+    renderWilayasTab();
+  });
+
   document.getElementById('saveWilayasBtn').addEventListener('click', async () => {
     const res = await fetch('/api/admin/wilayas', {
       method: 'PUT',

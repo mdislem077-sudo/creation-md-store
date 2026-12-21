@@ -264,6 +264,8 @@ function renderProduct(id) {
               </div>
             </div>
 
+            <div id="deskInfoBox" style="display:none;background:#f8eff6;border:1px solid #e5cbe0;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px;"></div>
+
             <div class="field">
               <label>طريقة التوصيل</label>
               <div class="delivery-radios">
@@ -387,6 +389,46 @@ function renderProduct(id) {
   }
 
   let currentCommunes = [];
+  let allDesks = null;
+
+  async function ensureDesks() {
+    if (allDesks !== null) return allDesks;
+    try {
+      const r = await fetch('/api/desks');
+      const d = await r.json();
+      allDesks = d.desks || [];
+    } catch {
+      allDesks = [];
+    }
+    return allDesks;
+  }
+
+  async function renderDeskInfo() {
+    const box = document.getElementById('deskInfoBox');
+    const wCode = Number(document.getElementById('wilayaSelect').value);
+    const chosen = document.getElementById('communeInput')?.value || '';
+    if (!box || deliveryType !== 'office' || !wCode) {
+      if (box) box.style.display = 'none';
+      return;
+    }
+    const desks = await ensureDesks();
+    const matches = desks.filter(d => d.codeWilaya === wCode);
+    const desk = matches.find(d => chosen && d.commune.toLowerCase() === chosen.toLowerCase()) || matches[0];
+    if (!desk) {
+      box.style.display = 'none';
+      return;
+    }
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div style="font-weight:800;color:var(--primary);margin-bottom:4px;">📍 مكتب التوصيل: ${desk.name}</div>
+      ${desk.adresse ? `<div>العنوان: ${desk.adresse}</div>` : ''}
+      ${desk.hours ? `<div>أوقات العمل: ${desk.hours}</div>` : ''}
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+        ${desk.phone ? `<a href="tel:${desk.phone}" style="color:var(--primary);font-weight:700;">📞 ${desk.phone}</a>` : ''}
+        ${desk.map ? `<a href="${desk.map}" target="_blank" style="color:var(--primary);font-weight:700;text-decoration:underline;">🗺️ عرض الموقع على الخريطة ↗</a>` : ''}
+      </div>
+    `;
+  }
 
   function renderCommuneSelect() {
     const sel = document.getElementById('communeInput');
@@ -405,6 +447,7 @@ function renderProduct(id) {
     if (!currentCommunes.length) {
       sel.disabled = true;
       sel.innerHTML = '<option value="">اختر الولاية أولاً...</option>';
+      renderDeskInfo();
       return;
     }
 
@@ -414,7 +457,10 @@ function renderProduct(id) {
     const placeholder = (deliveryType === 'office' && stopDesks.length) ? 'اختر المكتب...' : 'اختر البلدية...';
     sel.innerHTML = `<option value="">${placeholder}</option>` +
       list.map(c => `<option value="${c.nom}">${deliveryType === 'office' && c.hasStopDesk ? '🏢 مكتب ' + c.nom : c.nom}</option>`).join('');
+    renderDeskInfo();
   }
+
+  document.getElementById('communeInput').addEventListener('change', renderDeskInfo);
 
   document.getElementById('wilayaSelect').addEventListener('change', async () => {
     updateSummary();
