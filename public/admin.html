@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#5b1e4d" />
+  <link rel="manifest" href="/manifest-admin.json" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
   <title>لوحة التحكم — création md</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -51,7 +54,8 @@
 <body>
   <header class="topbar">
     <div style="font-weight:800;font-size:18px;">لوحة تحكم متجر création md</div>
-    <div style="display:flex;gap:8px;">
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button id="installAppBtn" style="display:none;background:#c59b27;color:#1f1b24;">📲 تثبيت كتطبيق</button>
       <a href="/" target="_blank">عرض المتجر ↗</a>
       <button id="logoutBtn" style="display:none;">تسجيل الخروج</button>
     </div>
@@ -59,6 +63,25 @@
 
   <main class="wrap" id="adminApp"></main>
 
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw-admin.js').catch(() => {});
+    }
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = document.getElementById('installAppBtn');
+      if (btn) btn.style.display = 'inline-block';
+    });
+    document.getElementById('installAppBtn').addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      document.getElementById('installAppBtn').style.display = 'none';
+    });
+  </script>
   <script src="/admin.js?v=6"></script>
 </body>
 </html>
