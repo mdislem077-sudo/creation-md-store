@@ -100,6 +100,25 @@ function getEcotrackConfig(store) {
   };
 }
 
+function getTelegramConfig(store) {
+  return {
+    botToken: (process.env.TELEGRAM_BOT_TOKEN || store.settings.telegramBotToken || '').trim(),
+    chatId: (process.env.TELEGRAM_CHAT_ID || store.settings.telegramChatId || '').trim()
+  };
+}
+
+function sendTelegramNotification(store, text) {
+  const { botToken, chatId } = getTelegramConfig(store);
+  if (!botToken || !chatId) return Promise.resolve(false);
+  return fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: chatId, text })
+  })
+    .then(r => r.ok)
+    .catch(() => false);
+}
+
 function readStore() {
   if (!fs.existsSync(DATA_FILE)) {
     const { getInitialData } = require('./data/seed');
@@ -295,6 +314,12 @@ app.post('/api/abandoned', (req, res) => {
   } else {
     store.abandonedCarts.unshift(entry);
     if (store.abandonedCarts.length > 200) store.abandonedCarts = store.abandonedCarts.slice(0, 200);
+    if (cleanPhone.length >= 9) {
+      sendTelegramNotification(
+        store,
+        `🛒 سلة متروكة جديدة!\n👤 الاسم: ${entry.customerName || '—'}\n📞 الهاتف: ${cleanPhone}\n👗 الموديل: ${entry.productName} (${entry.color} / ${entry.size})\n📍 الولاية: ${entry.wilayaName || '—'} ${entry.commune || ''}`
+      );
+    }
   }
   writeStore(store);
   res.json({ ok: true });
@@ -353,6 +378,11 @@ app.post('/api/orders', (req, res) => {
   store.abandonedCarts = store.abandonedCarts.filter(a => a.phone !== cleanPhone);
   writeStore(store);
 
+  sendTelegramNotification(
+    store,
+    `🎉 طلبية جديدة (${order.id})!\n👤 الزبون: ${order.customerName}\n📞 الهاتف: ${order.phone}\n📍 الولاية: ${order.wilayaName} - ${order.commune}\n🚚 التوصيل: ${order.deliveryType === 'office' ? 'للمكتب' : 'للمنزل'}\n👗 المنتج: ${order.productName} (${order.color} / ${order.size}) × ${order.quantity}\n💰 المجموع: ${order.totalPrice} دج`
+  );
+
   const ordersWebhook = process.env.ORDERS_WEBHOOK_URL;
   if (ordersWebhook) {
     fetch(ordersWebhook, {
@@ -410,19 +440,34 @@ app.post('/api/admin/logout', (req, res) => {
 app.get('/api/admin/data', requireAdmin, (req, res) => {
   const store = readStore();
   const eco = getEcotrackConfig(store);
+  const tg = getTelegramConfig(store);
   const viewsChart = Object.keys(store.dailyViews).sort().map(date => ({
     date,
     views: store.dailyViews[date].views || 0,
     visitors: Array.isArray(store.dailyViews[date].visitors) ? store.dailyViews[date].visitors.length : (Number(store.dailyViews[date].visitors) || 0)
   }));
   res.json({
-    settings: { ...store.settings, adminPassword: '', ecotrackUrl: eco.url, ecotrackConfigured: Boolean(eco.token) },
+    settings: {
+      ...store.settings,
+      adminPassword: '',
+      ecotrackUrl: eco.url,
+      ecotrackConfigured: Boolean(eco.token),
+      telegramChatId: tg.chatId,
+      telegramConfigured: Boolean(tg.botToken && tg.chatId)
+    },
     products: store.products,
     orders: store.orders,
     abandonedCarts: store.abandonedCarts,
     viewsChart,
     wilayas: store.wilayas
   });
+});
+
+app.post('/api/admin/telegram/test', requireAdmin, async (req, res) => {
+  const store = readStore();
+  const ok = await sendTelegramNotification(store, '✅ تجربة ناجحة! إشعارات متجر création md مربوطة وتعمل بنجاح 🎉');
+  if (!ok) return res.status(400).json({ error: 'تأكد من إدخال Telegram Bot Token و Chat ID بشكل صحيح وحفظ الإعدادات أولاً' });
+  res.json({ success: true });
 });
 
 app.delete('/api/admin/abandoned/:id', requireAdmin, (req, res) => {
@@ -617,12 +662,15 @@ app.post('/api/admin/wilayas/sync-ecotrack', requireAdmin, async (req, res) => {
 app.put('/api/admin/settings', requireAdmin, (req, res) => {
   const store = readStore();
   const s = req.body;
-  const fields = ['storeName', 'heroTitle', 'heroSubtitle', 'guaranteeBadge', 'phone', 'whatsapp', 'facebookUrl', 'instagramUrl', 'metaPixelId', 'promoBanner', 'ecotrackUrl'];
+  const fields = ['storeName', 'heroTitle', 'heroSubtitle', 'guaranteeBadge', 'phone', 'whatsapp', 'facebookUrl', 'instagramUrl', 'metaPixelId', 'promoBanner', 'ecotrackUrl', 'telegramChatId'];
   fields.forEach(f => {
     if (s[f] !== undefined) store.settings[f] = String(s[f]).trim();
   });
   if (s.ecotrackToken && String(s.ecotrackToken).trim()) {
     store.settings.ecotrackToken = String(s.ecotrackToken).trim();
+  }
+  if (s.telegramBotToken && String(s.telegramBotToken).trim()) {
+    store.settings.telegramBotToken = String(s.telegramBotToken).trim();
   }
   if (s.newPassword && String(s.newPassword).trim().length >= 4) {
     store.settings.adminPassword = String(s.newPassword).trim();
