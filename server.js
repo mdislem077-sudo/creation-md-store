@@ -42,6 +42,7 @@ const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 // In-memory admin sessions (token -> expiry)
 const sessions = new Map();
 const communesCache = new Map();
+let desksCache = null;
 
 function getEcotrackConfig(store) {
   return {
@@ -137,6 +138,54 @@ app.get('/api/communes/:wilayaId', async (req, res) => {
     res.json({ communes: list });
   } catch {
     res.json({ communes: [] });
+  }
+});
+
+app.get('/api/desks', async (req, res) => {
+  if (desksCache) return res.json({ desks: desksCache });
+  const store = readStore();
+  const { url, token } = getEcotrackConfig(store);
+  if (!token) return res.json({ desks: [] });
+  try {
+    const r = await fetch(`${url}/api/v1/get/desks`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+    });
+    if (!r.ok) return res.json({ desks: [] });
+    const data = await r.json();
+    const list = [];
+    if (data.my_desk) {
+      const m = data.my_desk;
+      const loc = m.location || {};
+      const hours = (m.working_hours || []).map(h => `${h.days}: ${h.hours}`).join(' | ');
+      list.push({
+        name: m.hub_name || loc.commune || 'المكتب الرئيسي',
+        codeWilaya: 16,
+        wilaya: loc.wilaya || 'Alger',
+        commune: loc.commune || '',
+        adresse: loc.adresse || '',
+        phone: loc.phone || '',
+        map: loc.map || '',
+        hours
+      });
+    }
+    if (Array.isArray(data.other_desks)) {
+      data.other_desks.forEach(d => {
+        list.push({
+          name: d.name || d.commune || 'مكتب',
+          codeWilaya: Number(d.code_wilaya) || 0,
+          wilaya: d.wilaya || '',
+          commune: d.commune || '',
+          adresse: d.adresse || '',
+          phone: d.phone || d.phone2 || '',
+          map: d.map || '',
+          hours: ''
+        });
+      });
+    }
+    desksCache = list;
+    res.json({ desks: list });
+  } catch {
+    res.json({ desks: [] });
   }
 });
 
@@ -412,6 +461,31 @@ app.put('/api/admin/wilayas', requireAdmin, (req, res) => {
   }));
   writeStore(store);
   res.json({ success: true });
+});
+
+app.post('/api/admin/wilayas/sync-ecotrack', requireAdmin, async (req, res) => {
+  const store = readStore();
+  const { url, token } = getEcotrackConfig(store);
+  if (!token) return res.status(400).json({ error: 'يرجى ضبط Ecotrack Token أولاً' });
+  try {
+    const r = await fetch(`${url}/api/v1/get/fees`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+    });
+    if (!r.ok) return res.status(400).json({ error: `فشل جلب الأسعار (${r.status})` });
+    const data = await r.json();
+    const fees = Array.isArray(data.livraison) ? data.livraison : [];
+    fees.forEach(f => {
+      const w = store.wilayas.find(x => x.code === Number(f.wilaya_id));
+      if (w) {
+        if (f.tarif !== undefined && f.tarif !== null) w.homePrice = Number(f.tarif);
+        if (f.tarif_stopdesk !== undefined && f.tarif_stopdesk !== null) w.officePrice = Number(f.tarif_stopdesk);
+      }
+    });
+    writeStore(store);
+    res.json({ success: true, wilayas: store.wilayas });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.put('/api/admin/settings', requireAdmin, (req, res) => {
