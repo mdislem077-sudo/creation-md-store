@@ -257,8 +257,10 @@ function renderProduct(id) {
                 </select>
               </div>
               <div class="field" id="communeWrap">
-                <label>البلدية *</label>
-                <input type="text" id="communeInput" required placeholder="اختر الولاية أولاً أو اكتب البلدية" />
+                <label id="communeLabel">البلدية *</label>
+                <select id="communeInput" required disabled>
+                  <option value="">اختر الولاية أولاً...</option>
+                </select>
               </div>
             </div>
 
@@ -384,27 +386,55 @@ function renderProduct(id) {
     }
   }
 
+  let currentCommunes = [];
+
+  function renderCommuneSelect() {
+    const sel = document.getElementById('communeInput');
+    const lbl = document.getElementById('communeLabel');
+    const addrWrap = document.getElementById('addressWrap');
+    if (!sel) return;
+
+    if (deliveryType === 'office') {
+      lbl.textContent = 'اختر المكتب (Stop-Desk) *';
+      if (addrWrap) addrWrap.style.display = 'none';
+    } else {
+      lbl.textContent = 'البلدية *';
+      if (addrWrap) addrWrap.style.display = 'block';
+    }
+
+    if (!currentCommunes.length) {
+      sel.disabled = true;
+      sel.innerHTML = '<option value="">اختر الولاية أولاً...</option>';
+      return;
+    }
+
+    const stopDesks = currentCommunes.filter(c => c.hasStopDesk);
+    const list = (deliveryType === 'office' && stopDesks.length) ? stopDesks : currentCommunes;
+    sel.disabled = false;
+    const placeholder = (deliveryType === 'office' && stopDesks.length) ? 'اختر المكتب...' : 'اختر البلدية...';
+    sel.innerHTML = `<option value="">${placeholder}</option>` +
+      list.map(c => `<option value="${c.nom}">${deliveryType === 'office' && c.hasStopDesk ? '🏢 مكتب ' + c.nom : c.nom}</option>`).join('');
+  }
+
   document.getElementById('wilayaSelect').addEventListener('change', async () => {
     updateSummary();
     const wCode = document.getElementById('wilayaSelect').value;
-    const wrap = document.getElementById('communeWrap');
-    if (!wCode) return;
+    const sel = document.getElementById('communeInput');
+    if (!wCode) {
+      currentCommunes = [];
+      renderCommuneSelect();
+      return;
+    }
+    sel.disabled = true;
+    sel.innerHTML = '<option value="">جاري تحميل البلديات والمكاتب...</option>';
     try {
       const r = await fetch(`/api/communes/${wCode}`);
       const d = await r.json();
-      if (d.communes && d.communes.length) {
-        wrap.innerHTML = `
-          <label>البلدية *</label>
-          <select id="communeInput" required>
-            <option value="">اختر البلدية...</option>
-            ${d.communes.map(c => `<option value="${c.nom}">${c.nom}${c.hasStopDesk ? ' 🏢' : ''}</option>`).join('')}
-          </select>
-        `;
-      } else {
-        wrap.innerHTML = `<label>البلدية *</label><input type="text" id="communeInput" required placeholder="اكتب اسم البلدية" />`;
-      }
+      currentCommunes = d.communes || [];
+      renderCommuneSelect();
     } catch {
-      wrap.innerHTML = `<label>البلدية *</label><input type="text" id="communeInput" required placeholder="اكتب اسم البلدية" />`;
+      currentCommunes = [];
+      renderCommuneSelect();
     }
   });
   document.querySelectorAll('.radio-card').forEach(card => {
@@ -412,6 +442,7 @@ function renderProduct(id) {
       deliveryType = card.dataset.type;
       document.querySelectorAll('.radio-card').forEach(c => c.classList.toggle('active', c === card));
       updateSummary();
+      renderCommuneSelect();
     });
   });
   document.getElementById('qtyMinus').addEventListener('click', () => { if (qty > 1) { qty--; updateSummary(); } });
