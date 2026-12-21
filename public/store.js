@@ -13,9 +13,13 @@ function initMetaPixel(pixelId) {
   window.fbq('track', 'PageView');
 }
 
-function trackPixel(event, params) {
+function trackPixel(event, params, eventId) {
   if (typeof window.fbq === 'function') {
-    window.fbq('track', event, params || {});
+    if (eventId) {
+      window.fbq('track', event, params || {}, { eventID: eventId });
+    } else {
+      window.fbq('track', event, params || {});
+    }
   }
 }
 
@@ -66,6 +70,7 @@ document.addEventListener('click', e => {
 function route() {
   if (!STORE_DATA) return;
   const path = window.location.pathname;
+  if (pixelInitialized) trackPixel('PageView');
   if (path.startsWith('/product/')) {
     const id = path.split('/product/')[1];
     renderProduct(id);
@@ -301,6 +306,19 @@ function renderProduct(id) {
     </div>
   `;
 
+  let addToCartTracked = false;
+  function fireAddToCartOnce() {
+    if (addToCartTracked) return;
+    addToCartTracked = true;
+    trackPixel('AddToCart', {
+      content_ids: [product.id],
+      content_name: product.name,
+      content_type: 'product',
+      value: product.price * qty,
+      currency: 'DZD'
+    });
+  }
+
   function selectColor(idx) {
     selectedColorIdx = idx;
     const c = colors[idx];
@@ -308,6 +326,12 @@ function renderProduct(id) {
     document.getElementById('colorLabel').textContent = c.name;
     document.querySelectorAll('#colorOptions .color-card-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.idx) === idx));
     document.querySelectorAll('#galleryThumbs .thumb-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.idx) === idx));
+    trackPixel('CustomizeProduct', {
+      content_ids: [product.id],
+      content_name: `${product.name} - ${c.name}`,
+      value: product.price,
+      currency: 'DZD'
+    });
   }
 
   document.getElementById('colorOptions').addEventListener('click', e => {
@@ -325,6 +349,17 @@ function renderProduct(id) {
     selectedSize = btn.dataset.size;
     document.getElementById('sizeLabel').textContent = selectedSize;
     document.querySelectorAll('#sizeOptions .pill-btn').forEach(b => b.classList.toggle('active', b === btn));
+    trackPixel('CustomizeProduct', {
+      content_ids: [product.id],
+      content_name: `${product.name} - ${selectedSize}`,
+      value: product.price,
+      currency: 'DZD'
+    });
+  });
+
+  ['customerName', 'customerPhone', 'wilayaSelect'].forEach(fid => {
+    document.getElementById(fid).addEventListener('focus', fireAddToCartOnce, { once: true });
+    document.getElementById(fid).addEventListener('change', fireAddToCartOnce, { once: true });
   });
 
   function updateSummary() {
@@ -368,6 +403,15 @@ function renderProduct(id) {
     btn.disabled = true;
     btn.textContent = 'جاري تسجيل الطلب...';
 
+    trackPixel('InitiateCheckout', {
+      content_ids: [product.id],
+      content_name: product.name,
+      content_type: 'product',
+      num_items: qty,
+      value: product.price * qty,
+      currency: 'DZD'
+    });
+
     try {
       const res = await fetch('/api/orders', {
         method: 'POST',
@@ -397,9 +441,10 @@ function renderProduct(id) {
         content_ids: [product.id],
         content_name: product.name,
         content_type: 'product',
+        num_items: qty,
         value: data.order.totalPrice,
         currency: 'DZD'
-      });
+      }, data.order.id);
 
       document.querySelector('.order-box').innerHTML = `
         <div class="alert alert-success" style="padding:18px;line-height:1.8;">
