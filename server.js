@@ -41,6 +41,14 @@ const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 
 // In-memory admin sessions (token -> expiry)
 const sessions = new Map();
+const communesCache = new Map();
+
+function getEcotrackConfig(store) {
+  return {
+    url: (process.env.ECOTRACK_URL || store.settings.ecotrackUrl || 'https://allolivraison.ecotrack.dz').replace(/\/+$/, ''),
+    token: (process.env.ECOTRACK_TOKEN || store.settings.ecotrackToken || '').trim()
+  };
+}
 
 function readStore() {
   if (!fs.existsSync(DATA_FILE)) {
@@ -105,6 +113,31 @@ app.get('/api/products/:id', (req, res) => {
   const product = store.products.find(p => String(p.id) === String(req.params.id));
   if (!product) return res.status(404).json({ error: 'المنتج غير موجود' });
   res.json(product);
+});
+
+app.get('/api/communes/:wilayaId', async (req, res) => {
+  const wid = Number(req.params.wilayaId);
+  if (!wid) return res.json({ communes: [] });
+  if (communesCache.has(wid)) {
+    return res.json({ communes: communesCache.get(wid) });
+  }
+  const store = readStore();
+  const { url, token } = getEcotrackConfig(store);
+  if (!token) return res.json({ communes: [] });
+  try {
+    const r = await fetch(`${url}/api/v1/get/communes?wilaya_id=${wid}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+    });
+    if (!r.ok) return res.json({ communes: [] });
+    const data = await r.json();
+    const list = Array.isArray(data)
+      ? data.filter(c => c.is_active !== 0).map(c => ({ nom: c.nom, hasStopDesk: c.has_stop_desk === 1 }))
+      : [];
+    communesCache.set(wid, list);
+    res.json({ communes: list });
+  } catch {
+    res.json({ communes: [] });
+  }
 });
 
 app.post('/api/orders', (req, res) => {
@@ -215,12 +248,62 @@ app.post('/api/admin/logout', (req, res) => {
 
 app.get('/api/admin/data', requireAdmin, (req, res) => {
   const store = readStore();
+  const eco = getEcotrackConfig(store);
   res.json({
-    settings: { ...store.settings, adminPassword: '' },
+    settings: { ...store.settings, adminPassword: '', ecotrackUrl: eco.url, ecotrackConfigured: Boolean(eco.token) },
     products: store.products,
     orders: store.orders,
     wilayas: store.wilayas
   });
+});
+
+app.post('/api/admin/orders/:id/ecotrack', requireAdmin, async (req, res) => {
+  const store = readStore();
+  const order = store.orders.find(o => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'الطلب غير موجود' });
+
+  const { url, token } = getEcotrackConfig(store);
+  if (!token) {
+    return res.status(400).json({ error: 'يرجى إضافة Ecotrack API Token في الإعدادات أو في متغيرات Render' });
+  }
+
+  const payload = {
+    reference: order.id,
+    nom_client: order.customerName,
+    telephone: order.phone,
+    adresse: order.address || order.commune || order.wilayaName,
+    commune: order.commune || order.wilayaName,
+    code_wilaya: Number(order.wilayaCode),
+    montant: Number(order.totalPrice),
+    remarque: `${order.productName} (${order.color} / ${order.size}) x${order.quantity}`,
+    produit: `${order.productName} - ${order.color} - ${order.size}`,
+    quantite: Number(order.quantity) || 1,
+    type: 1,
+    stop_desk: order.deliveryType === 'office' ? 1 : 0
+  };
+
+  try {
+    const r = await fetch(`${url}/api/v1/create/order`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || data.success === false) {
+      return res.status(400).json({ error: data.message || data.error || `خطأ من Ecotrack (${r.status})`, details: data });
+    }
+    order.tracking = data.tracking || data.data?.tracking || 'تم الإرسال';
+    order.ecotrackSentAt = new Date().toISOString();
+    if (order.status === 'pending') order.status = 'confirmed';
+    writeStore(store);
+    res.json({ success: true, tracking: order.tracking, order });
+  } catch (err) {
+    res.status(500).json({ error: `تعذر الاتصال بـ Ecotrack: ${err.message}` });
+  }
 });
 
 app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
@@ -334,10 +417,13 @@ app.put('/api/admin/wilayas', requireAdmin, (req, res) => {
 app.put('/api/admin/settings', requireAdmin, (req, res) => {
   const store = readStore();
   const s = req.body;
-  const fields = ['storeName', 'heroTitle', 'heroSubtitle', 'guaranteeBadge', 'phone', 'whatsapp', 'facebookUrl', 'instagramUrl', 'metaPixelId', 'promoBanner'];
+  const fields = ['storeName', 'heroTitle', 'heroSubtitle', 'guaranteeBadge', 'phone', 'whatsapp', 'facebookUrl', 'instagramUrl', 'metaPixelId', 'promoBanner', 'ecotrackUrl'];
   fields.forEach(f => {
     if (s[f] !== undefined) store.settings[f] = String(s[f]).trim();
   });
+  if (s.ecotrackToken && String(s.ecotrackToken).trim()) {
+    store.settings.ecotrackToken = String(s.ecotrackToken).trim();
+  }
   if (s.newPassword && String(s.newPassword).trim().length >= 4) {
     store.settings.adminPassword = String(s.newPassword).trim();
   }
