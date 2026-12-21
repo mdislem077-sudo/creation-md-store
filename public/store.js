@@ -10,16 +10,24 @@ function initMetaPixel(pixelId) {
   t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
   document,'script','https://connect.facebook.net/en_US/fbevents.js');
   window.fbq('init', pixelId);
-  window.fbq('track', 'PageView');
 }
 
 function trackPixel(event, params, eventId) {
+  const eid = eventId || ('evt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
   if (typeof window.fbq === 'function') {
-    if (eventId) {
-      window.fbq('track', event, params || {}, { eventID: eventId });
-    } else {
-      window.fbq('track', event, params || {});
-    }
+    window.fbq('track', event, params || {}, { eventID: eid });
+  }
+  if (event !== 'Purchase') {
+    fetch('/api/capi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventName: event,
+        eventId: eid,
+        sourceUrl: window.location.href,
+        customData: params || {}
+      })
+    }).catch(() => {});
   }
 }
 
