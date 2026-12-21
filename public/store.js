@@ -67,10 +67,28 @@ document.addEventListener('click', e => {
   }
 });
 
+function getVisitorId() {
+  let vid = localStorage.getItem('cmd_vid');
+  if (!vid) {
+    vid = 'v_' + Math.random().toString(36).slice(2, 11);
+    localStorage.setItem('cmd_vid', vid);
+  }
+  return vid;
+}
+
+function recordSiteView() {
+  fetch('/api/track-view', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ visitorId: getVisitorId() })
+  }).catch(() => {});
+}
+
 function route() {
   if (!STORE_DATA) return;
   const path = window.location.pathname;
   if (pixelInitialized) trackPixel('PageView');
+  recordSiteView();
   if (path.startsWith('/product/')) {
     const id = path.split('/product/')[1];
     renderProduct(id);
@@ -361,9 +379,39 @@ function renderProduct(id) {
     });
   });
 
+  let abandonedTimer = null;
+  function captureAbandoned() {
+    clearTimeout(abandonedTimer);
+    abandonedTimer = setTimeout(() => {
+      const name = document.getElementById('customerName')?.value?.trim() || '';
+      const phone = document.getElementById('customerPhone')?.value?.trim() || '';
+      if (phone.length < 4 && name.length < 2) return;
+      const wSelect = document.getElementById('wilayaSelect');
+      const wilayaName = wSelect?.selectedIndex > 0 ? wSelect.options[wSelect.selectedIndex].text : '';
+      const commune = document.getElementById('communeInput')?.value || '';
+      fetch('/api/abandoned', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: getVisitorId() + '_' + product.id,
+          productId: product.id,
+          productName: product.name,
+          color: colors[selectedColorIdx]?.name || '',
+          size: selectedSize,
+          customerName: name,
+          phone,
+          wilayaName,
+          commune
+        })
+      }).catch(() => {});
+    }, 1200);
+  }
+
   ['customerName', 'customerPhone', 'wilayaSelect'].forEach(fid => {
     document.getElementById(fid).addEventListener('focus', fireAddToCartOnce, { once: true });
     document.getElementById(fid).addEventListener('change', fireAddToCartOnce, { once: true });
+    document.getElementById(fid).addEventListener('input', captureAbandoned);
+    document.getElementById(fid).addEventListener('change', captureAbandoned);
   });
 
   function updateSummary() {

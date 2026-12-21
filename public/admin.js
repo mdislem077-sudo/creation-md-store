@@ -54,24 +54,64 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   renderLogin();
 });
 
+function renderViewsChartHtml(chartData) {
+  const days = (chartData || []).slice(-14);
+  if (!days.length) {
+    return `<div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:20px;text-align:center;color:var(--muted);font-size:13px;">📊 منحنى المشاهدات سيظهر تلقائيًا مع أول الزيارات للمتجر.</div>`;
+  }
+  const maxVal = Math.max(1, ...days.map(d => d.views));
+  const bars = days.map(d => {
+    const pct = Math.max(6, Math.round((d.views / maxVal) * 100));
+    const shortDate = d.date.slice(5);
+    return `
+      <div style="flex:1;min-width:28px;display:flex;flex-direction:column;align-items:center;gap:4px;">
+        <span style="font-size:11px;font-weight:800;color:var(--primary);">${d.views}</span>
+        <div style="width:100%;max-width:34px;height:110px;background:#f3eaf1;border-radius:8px;display:flex;align-items:flex-end;overflow:hidden;">
+          <div style="width:100%;height:${pct}%;background:linear-gradient(180deg,#7c2d69,#5b1e4d);border-radius:8px;" title="${d.date}: ${d.views} مشاهدة / ${d.visitors} زائر"></div>
+        </div>
+        <span style="font-size:10px;color:var(--muted);">${shortDate}</span>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <strong style="font-size:15px;">📊 منحنى المشاهدات اليومية في المتجر (آخر ${days.length} يوم)</strong>
+        <span style="font-size:12px;color:var(--muted);">إجمالي المشاهدات: ${days.reduce((s, x) => s + x.views, 0)} | الزوار الفريدون: ${days.reduce((s, x) => s + x.visitors, 0)}</span>
+      </div>
+      <div style="display:flex;align-items:flex-end;gap:8px;overflow-x:auto;padding-top:6px;">
+        ${bars}
+      </div>
+    </div>
+  `;
+}
+
 function renderDashboard() {
-  const { orders } = ADMIN_DATA;
+  const { orders, abandonedCarts = [], viewsChart = [] } = ADMIN_DATA;
   const totalRev = orders.filter(o => o.status !== 'cancelled').reduce((s, o) => s + Number(o.totalPrice || 0), 0);
   const pendingCount = orders.filter(o => o.status === 'pending').length;
   const confirmedCount = orders.filter(o => o.status === 'confirmed' || o.status === 'shipped').length;
   const deliveredCount = orders.filter(o => o.status === 'delivered').length;
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayViews = viewsChart.find(v => v.date === todayStr)?.views || 0;
+  const totalViews = viewsChart.reduce((s, v) => s + v.views, 0);
 
   document.getElementById('adminApp').innerHTML = `
     <div class="stats-grid">
+      <div class="stat-card"><span>مشاهدات اليوم / الإجمالي</span><strong>${todayViews} / ${totalViews}</strong></div>
       <div class="stat-card"><span>إجمالي الطلبيات</span><strong>${orders.length}</strong></div>
       <div class="stat-card"><span>قيد التأكيد</span><strong>${pendingCount}</strong></div>
       <div class="stat-card"><span>مؤكدة / في التوصيل</span><strong>${confirmedCount}</strong></div>
-      <div class="stat-card"><span>تم التسليم</span><strong>${deliveredCount}</strong></div>
+      <div class="stat-card"><span>السلات المتروكة</span><strong>${abandonedCarts.length}</strong></div>
       <div class="stat-card"><span>إجمالي المبيعات (دج)</span><strong>${totalRev.toLocaleString('fr-FR')}</strong></div>
     </div>
 
+    ${renderViewsChartHtml(viewsChart)}
+
     <div class="tabs">
       <button class="tab-btn ${ACTIVE_TAB === 'orders' ? 'active' : ''}" data-tab="orders">📦 الطلبيات (${orders.length})</button>
+      <button class="tab-btn ${ACTIVE_TAB === 'abandoned' ? 'active' : ''}" data-tab="abandoned">🛒 السلات المتروكة (${abandonedCarts.length})</button>
       <button class="tab-btn ${ACTIVE_TAB === 'products' ? 'active' : ''}" data-tab="products">👗 المنتجات (${ADMIN_DATA.products.length})</button>
       <button class="tab-btn ${ACTIVE_TAB === 'wilayas' ? 'active' : ''}" data-tab="wilayas">🚚 أسعار التوصيل (58 ولاية)</button>
       <button class="tab-btn ${ACTIVE_TAB === 'settings' ? 'active' : ''}" data-tab="settings">⚙️ إعدادات المتجر و Meta Pixel</button>
@@ -88,6 +128,7 @@ function renderDashboard() {
   });
 
   if (ACTIVE_TAB === 'orders') renderOrdersTab();
+  if (ACTIVE_TAB === 'abandoned') renderAbandonedTab();
   if (ACTIVE_TAB === 'products') renderProductsTab();
   if (ACTIVE_TAB === 'wilayas') renderWilayasTab();
   if (ACTIVE_TAB === 'settings') renderSettingsTab();
@@ -146,9 +187,12 @@ function renderOrdersTab() {
               <td>${o.productName}<br><span style="font-size:11px;color:var(--muted);">${o.color} | ${o.size} | الكمية: ${o.quantity}</span></td>
               <td><strong>${o.totalPrice} دج</strong></td>
               <td>
-                <select class="status-select" data-id="${o.id}" style="width:145px;">
-                  ${ORDER_STATUSES.map(s => `<option value="${s.value}" ${o.status === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
-                </select>
+                <div style="display:flex;gap:5px;align-items:center;">
+                  <select class="status-select" data-id="${o.id}" style="width:135px;">
+                    ${ORDER_STATUSES.map(s => `<option value="${s.value}" ${o.status === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
+                  </select>
+                  ${o.status === 'pending' ? `<button class="btn confirm-order" data-id="${o.id}" style="background:#dcfce7;color:#15803d;font-size:11px;padding:6px 8px;">✅ تأكيد</button>` : ''}
+                </div>
               </td>
               <td>
                 ${o.tracking
@@ -168,6 +212,22 @@ function renderOrdersTab() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: sel.value })
+        });
+        if (res.ok) {
+          const updated = (await res.json()).order;
+          const idx = ADMIN_DATA.orders.findIndex(x => x.id === updated.id);
+          if (idx !== -1) ADMIN_DATA.orders[idx] = updated;
+          renderDashboard();
+        }
+      });
+    });
+
+    document.querySelectorAll('.confirm-order').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const res = await fetch(`/api/admin/orders/${btn.dataset.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'confirmed' })
         });
         if (res.ok) {
           const updated = (await res.json()).order;
@@ -208,6 +268,58 @@ function renderOrdersTab() {
   document.getElementById('orderSearch').addEventListener('input', drawTable);
   document.getElementById('orderStatusFilter').addEventListener('change', drawTable);
   drawTable();
+}
+
+function renderAbandonedTab() {
+  const list = ADMIN_DATA.abandonedCarts || [];
+  const el = document.getElementById('tabContent');
+  if (!list.length) {
+    el.innerHTML = '<p style="text-align:center;padding:30px;color:var(--muted);">لا توجد سلات متروكة حاليًا (عندما يكتب زائر اسمه أو هاتفه دون إكمال الطلب سيظهر هنا).</p>';
+    return;
+  }
+  el.innerHTML = `
+    <div class="toolbar">
+      <h3>🛒 السلات المتروكة (${list.length})</h3>
+      <span style="font-size:12px;color:var(--muted);">تواصل معهم بالهاتف أو واتساب لإغلاق البيع</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>التاريخ</th>
+          <th>الاسم</th>
+          <th>الهاتف / واتساب</th>
+          <th>المنتج والمقاس</th>
+          <th>الولاية / البلدية</th>
+          <th>حذف</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${list.map(a => {
+          const wa = a.phone && a.phone.startsWith('0') ? '213' + a.phone.slice(1) : a.phone;
+          return `
+            <tr>
+              <td style="font-size:11px;color:var(--muted);">${new Date(a.updatedAt).toLocaleString('fr-FR')}</td>
+              <td><strong>${a.customerName || '—'}</strong></td>
+              <td>
+                ${a.phone ? `<a href="tel:${a.phone}" style="color:var(--primary);font-weight:700;">📞 ${a.phone}</a>` : '—'}
+                ${wa ? `<br><a href="https://wa.me/${wa}" target="_blank" style="color:#15803d;font-size:11px;font-weight:700;">💬 واتساب</a>` : ''}
+              </td>
+              <td>${a.productName}<br><span style="font-size:11px;color:var(--muted);">${a.color} | ${a.size}</span></td>
+              <td>${a.wilayaName || '—'}${a.commune ? ' - ' + a.commune : ''}</td>
+              <td><button class="btn btn-danger del-abn" data-id="${a.id}">حذف</button></td>
+            </tr>
+          `;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+  document.querySelectorAll('.del-abn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      await fetch(`/api/admin/abandoned/${btn.dataset.id}`, { method: 'DELETE' });
+      ADMIN_DATA.abandonedCarts = ADMIN_DATA.abandonedCarts.filter(x => x.id !== btn.dataset.id);
+      renderDashboard();
+    });
+  });
 }
 
 function renderProductsTab() {
