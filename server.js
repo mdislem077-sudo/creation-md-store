@@ -624,6 +624,22 @@ app.post('/api/admin/abandoned/:id/convert', requireAdmin, (req, res) => {
     `✅ تم تحويل سلة متروكة إلى طلبية (${order.id})!\n👤 الزبون: ${order.customerName}\n📞 الهاتف: ${order.phone}\n📍 الولاية: ${order.wilayaName} - ${order.commune}\n👗 المنتج: ${order.productName} (${order.color} / ${order.size}) × ${order.quantity}\n💰 المجموع: ${order.totalPrice} دج`
   );
 
+  sendCapiEvent(store, {
+    eventName: 'Purchase',
+    eventId: order.id,
+    sourceUrl: req.headers.origin ? `${req.headers.origin}/product/${order.productId}` : '',
+    req,
+    userData: { phone: order.phone, name: order.customerName, wilaya: order.wilayaName },
+    customData: {
+      content_ids: [order.productId],
+      content_name: order.productName,
+      content_type: 'product',
+      num_items: order.quantity,
+      value: order.totalPrice,
+      currency: 'DZD'
+    }
+  });
+
   res.json({ success: true, order });
 });
 
