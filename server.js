@@ -686,6 +686,16 @@ app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
   res.json({ success: true });
 });
 
+app.post('/api/admin/products/:id/move-top', requireAdmin, (req, res) => {
+  const store = readStore();
+  const idx = store.products.findIndex(p => String(p.id) === String(req.params.id));
+  if (idx === -1) return res.status(404).json({ error: 'المنتج غير موجود' });
+  const [item] = store.products.splice(idx, 1);
+  store.products.unshift(item);
+  writeStore(store);
+  res.json({ success: true, products: store.products });
+});
+
 app.post('/api/admin/upload', requireAdmin, upload.single('image'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'لم يتم اختيار صورة' });
   res.json({ url: `/uploads/${req.file.filename}` });
