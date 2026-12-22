@@ -321,16 +321,17 @@ function renderProduct(id) {
               </div>
             </div>
 
+            <button type="submit" class="btn btn-primary" id="submitOrderBtn" style="margin-bottom:12px;">تأكيد الطلب الآن ✅</button>
+
             <div class="summary-box">
               <div class="summary-line"><span>سعر المنتج (<span id="sumQty">1</span>):</span><strong id="sumProduct">${product.price} دج</strong></div>
               <div class="summary-line"><span>سعر التوصيل:</span><strong id="sumShipping">اختر الولاية</strong></div>
               <div class="summary-line summary-total"><span>المجموع الكلي:</span><span id="sumTotal">${product.price} دج</span></div>
             </div>
 
-            <div class="alert alert-success" style="font-size:12px;margin-bottom:10px;">
+            <div class="alert alert-success" style="font-size:12px;margin-bottom:0;">
               🛡️ <strong>البيع بالضمان:</strong> تفتحي وتتاكدي من جودة الجبة قبل ما تخلصي الليفرور ✅
             </div>
-            <button type="submit" class="btn btn-primary" id="submitOrderBtn">تأكيد الطلب الآن ✅</button>
           </form>
         </div>
       </div>
