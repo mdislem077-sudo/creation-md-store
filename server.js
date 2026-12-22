@@ -412,6 +412,25 @@ app.post('/api/orders', (req, res) => {
   if (!wilaya) return res.status(400).json({ error: 'الولاية غير صالحة' });
 
   const qty = Math.max(1, Math.min(20, Number(quantity) || 1));
+  const chosenColorName = String(color || (product.colors[0]?.name || '')).trim();
+  const colorObj = (product.colors || []).find(c => c.name === chosenColorName);
+  if (colorObj) {
+    if (colorObj.inStock === false || (colorObj.stock !== null && colorObj.stock !== undefined && Number(colorObj.stock) <= 0)) {
+      return res.status(400).json({ error: `عذرًا، اللون (${colorObj.name}) غير متوفر حاليًا` });
+    }
+    if (colorObj.stock !== null && colorObj.stock !== undefined) {
+      colorObj.stock = Math.max(0, Number(colorObj.stock) - qty);
+      if (colorObj.stock === 0) colorObj.inStock = false;
+    }
+  }
+  const chosenSize = String(size || (product.sizes[0] || '')).trim();
+  const vKey = `${chosenColorName}|${chosenSize}`;
+  if (product.variantStock && product.variantStock[vKey] !== null && product.variantStock[vKey] !== undefined && product.variantStock[vKey] !== '') {
+    if (Number(product.variantStock[vKey]) <= 0) {
+      return res.status(400).json({ error: `عذرًا، اللون (${chosenColorName}) بالمقاس (${chosenSize}) غير متوفر حاليًا` });
+    }
+    product.variantStock[vKey] = Math.max(0, Number(product.variantStock[vKey]) - qty);
+  }
   const type = deliveryType === 'office' ? 'office' : 'home';
   const shippingFee = type === 'office' ? Number(wilaya.officePrice) : Number(wilaya.homePrice);
   const unitPrice = Number(product.price);
@@ -585,6 +604,17 @@ app.post('/api/admin/abandoned/:id/convert', requireAdmin, (req, res) => {
   if (!product) return res.status(400).json({ error: 'المنتج غير موجود' });
 
   const qty = Math.max(1, Math.min(20, Number(b.quantity) || 1));
+  const chosenColorName = String(b.color ?? abn.color ?? (product.colors[0]?.name || '')).trim();
+  const colorObj = (product.colors || []).find(c => c.name === chosenColorName);
+  if (colorObj && colorObj.stock !== null && colorObj.stock !== undefined) {
+    colorObj.stock = Math.max(0, Number(colorObj.stock) - qty);
+    if (colorObj.stock === 0) colorObj.inStock = false;
+  }
+  const chosenSize = String(b.size ?? abn.size ?? (product.sizes[0] || '')).trim();
+  const vKey = `${chosenColorName}|${chosenSize}`;
+  if (product.variantStock && product.variantStock[vKey] !== null && product.variantStock[vKey] !== undefined && product.variantStock[vKey] !== '') {
+    product.variantStock[vKey] = Math.max(0, Number(product.variantStock[vKey]) - qty);
+  }
   const type = b.deliveryType === 'office' ? 'office' : 'home';
   const shippingFee = type === 'office' ? Number(wilaya.officePrice) : Number(wilaya.homePrice);
   const unitPrice = Number(product.price);
@@ -747,7 +777,8 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
     description: String(p.description || '').trim(),
     fabric: String(p.fabric || '').trim(),
     sizes: Array.isArray(p.sizes) ? p.sizes : String(p.sizes || '').split(',').map(s => s.trim()).filter(Boolean),
-    colors: Array.isArray(p.colors) ? p.colors : []
+    colors: Array.isArray(p.colors) ? p.colors : [],
+    variantStock: p.variantStock && typeof p.variantStock === 'object' ? p.variantStock : {}
   };
   store.products.push(newProduct);
   writeStore(store);
@@ -769,7 +800,8 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
     description: p.description !== undefined ? String(p.description).trim() : store.products[idx].description,
     fabric: p.fabric !== undefined ? String(p.fabric).trim() : store.products[idx].fabric,
     sizes: p.sizes !== undefined ? (Array.isArray(p.sizes) ? p.sizes : String(p.sizes).split(',').map(s => s.trim()).filter(Boolean)) : store.products[idx].sizes,
-    colors: p.colors !== undefined ? p.colors : store.products[idx].colors
+    colors: p.colors !== undefined ? p.colors : store.products[idx].colors,
+    variantStock: p.variantStock !== undefined ? p.variantStock : (store.products[idx].variantStock || {})
   };
   writeStore(store);
   res.json({ success: true, product: store.products[idx] });
