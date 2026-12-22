@@ -395,7 +395,7 @@ function renderAbandonedTab() {
           <th>الهاتف / واتساب</th>
           <th>المنتج والمقاس</th>
           <th>الولاية / البلدية</th>
-          <th>حذف</th>
+          <th>إجراء</th>
         </tr>
       </thead>
       <tbody>
@@ -411,19 +411,136 @@ function renderAbandonedTab() {
               </td>
               <td>${a.productName}<br><span style="font-size:11px;color:var(--muted);">${a.color} | ${a.size}</span></td>
               <td>${a.wilayaName || '—'}${a.commune ? ' - ' + a.commune : ''}</td>
-              <td><button class="btn btn-danger del-abn" data-id="${a.id}">حذف</button></td>
+              <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-primary convert-abn" data-id="${a.id}" style="background:#15803d;">تحويل لطلب ✅</button>
+                <button class="btn btn-danger del-abn" data-id="${a.id}">حذف</button>
+              </td>
             </tr>
           `;
         }).join('')}
       </tbody>
     </table>
   `;
+  document.querySelectorAll('.convert-abn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const a = list.find(x => x.id === btn.dataset.id);
+      if (a) openConvertAbandonedModal(a);
+    });
+  });
   document.querySelectorAll('.del-abn').forEach(btn => {
     btn.addEventListener('click', async () => {
       await fetch(`/api/admin/abandoned/${btn.dataset.id}`, { method: 'DELETE' });
       ADMIN_DATA.abandonedCarts = ADMIN_DATA.abandonedCarts.filter(x => x.id !== btn.dataset.id);
       renderDashboard();
     });
+  });
+}
+
+function openConvertAbandonedModal(abn) {
+  let detectedWCode = '';
+  const m = String(abn.wilayaName || '').match(/^(\d{1,2})\s*-/);
+  if (m) detectedWCode = String(Number(m[1]));
+
+  const wilayaOpts = (ADMIN_DATA.wilayas || []).map(w =>
+    `<option value="${w.code}" ${String(w.code) === detectedWCode ? 'selected' : ''}>${String(w.code).padStart(2, '0')} - ${w.name} (منزل: ${w.homePrice} / مكتب: ${w.officePrice})</option>`
+  ).join('');
+
+  const prodOpts = (ADMIN_DATA.products || []).map(p =>
+    `<option value="${p.id}" ${String(p.id) === String(abn.productId) ? 'selected' : ''}>${p.name} (${p.price} دج)</option>`
+  ).join('');
+
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `
+    <div class="modal">
+      <div class="toolbar">
+        <h3>تحويل السلة المتروكة إلى طلبية ✅</h3>
+        <button class="btn btn-outline" id="closeConvModal">إغلاق</button>
+      </div>
+      <div id="convErr" style="color:#b91c1c;font-weight:700;font-size:13px;margin-bottom:8px;"></div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div><label style="font-size:12px;font-weight:700;">الاسم *</label><input id="convName" value="${(abn.customerName || '').replace(/"/g, '&quot;')}" /></div>
+        <div><label style="font-size:12px;font-weight:700;">الهاتف *</label><input id="convPhone" value="${(abn.phone || '').replace(/"/g, '&quot;')}" /></div>
+      </div>
+      <div style="margin-bottom:10px;">
+        <label style="font-size:12px;font-weight:700;">المنتج</label>
+        <select id="convProduct">${prodOpts}</select>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div><label style="font-size:12px;font-weight:700;">اللون</label><input id="convColor" value="${(abn.color || '').replace(/"/g, '&quot;')}" /></div>
+        <div><label style="font-size:12px;font-weight:700;">المقاس</label><input id="convSize" value="${(abn.size || '').replace(/"/g, '&quot;')}" /></div>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:700;">الولاية *</label>
+          <select id="convWilaya"><option value="">اختر الولاية...</option>${wilayaOpts}</select>
+        </div>
+        <div><label style="font-size:12px;font-weight:700;">البلدية</label><input id="convCommune" value="${(abn.commune || '').replace(/"/g, '&quot;')}" /></div>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:700;">التوصيل</label>
+          <select id="convDelivery">
+            <option value="home">للمنزل</option>
+            <option value="office">للمكتب</option>
+          </select>
+        </div>
+        <div><label style="font-size:12px;font-weight:700;">الكمية</label><input type="number" min="1" max="20" id="convQty" value="1" /></div>
+      </div>
+      <div style="margin-bottom:12px;">
+        <label style="font-size:12px;font-weight:700;">العنوان / ملاحظة</label>
+        <input id="convAddr" placeholder="العنوان أو ملاحظة..." />
+      </div>
+      <button class="btn btn-primary" id="confirmConvBtn" style="width:100%;background:#15803d;padding:11px;">تأكيد التحويل لطلبية ✅</button>
+    </div>
+  `;
+  document.body.appendChild(bg);
+  bg.querySelector('#closeConvModal').addEventListener('click', () => bg.remove());
+  bg.addEventListener('click', e => { if (e.target === bg) bg.remove(); });
+
+  bg.querySelector('#confirmConvBtn').addEventListener('click', async () => {
+    const btn = bg.querySelector('#confirmConvBtn');
+    const errEl = bg.querySelector('#convErr');
+    errEl.textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'جاري التحويل...';
+    try {
+      const res = await fetch(`/api/admin/abandoned/${abn.id}/convert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName: bg.querySelector('#convName').value,
+          phone: bg.querySelector('#convPhone').value,
+          productId: bg.querySelector('#convProduct').value,
+          color: bg.querySelector('#convColor').value,
+          size: bg.querySelector('#convSize').value,
+          wilayaCode: bg.querySelector('#convWilaya').value,
+          commune: bg.querySelector('#convCommune').value,
+          deliveryType: bg.querySelector('#convDelivery').value,
+          quantity: bg.querySelector('#convQty').value,
+          address: bg.querySelector('#convAddr').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || 'تعذر التحويل';
+        btn.disabled = false;
+        btn.textContent = 'تأكيد التحويل لطلبية ✅';
+        return;
+      }
+      ADMIN_DATA.orders.unshift(data.order);
+      ADMIN_DATA.abandonedCarts = ADMIN_DATA.abandonedCarts.filter(x => x.id !== abn.id);
+      bg.remove();
+      ACTIVE_TAB = 'orders';
+      renderDashboard();
+      if (typeof showLiveToast === 'function') {
+        showLiveToast(`✅ تم تحويل السلة إلى طلبية رقم ${data.order.id}`);
+      }
+    } catch {
+      errEl.textContent = 'تعذر الاتصال بالخادم';
+      btn.disabled = false;
+      btn.textContent = 'تأكيد التحويل لطلبية ✅';
+    }
   });
 }
 
