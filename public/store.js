@@ -1,15 +1,16 @@
 let STORE_DATA = null;
 let pixelInitialized = false;
 
-function initMetaPixel(pixelId) {
-  if (!pixelId || pixelInitialized) return;
+function initMetaPixel(pixelIds) {
+  const ids = (Array.isArray(pixelIds) ? pixelIds : [pixelIds]).map(x => String(x || '').trim()).filter(Boolean);
+  if (!ids.length || pixelInitialized) return;
   pixelInitialized = true;
   !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
   n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
   n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
   t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
   document,'script','https://connect.facebook.net/en_US/fbevents.js');
-  window.fbq('init', pixelId);
+  ids.forEach(id => window.fbq('init', id));
 }
 
 function trackPixel(event, params, eventId) {
@@ -56,7 +57,7 @@ async function loadStore() {
   if (s.facebookUrl) contactDiv.innerHTML += `<a href="${s.facebookUrl}" target="_blank">📘 صفحة فيسبوك</a>`;
   if (s.instagramUrl) contactDiv.innerHTML += `<a href="${s.instagramUrl}" target="_blank">📸 إنستغرام</a>`;
 
-  initMetaPixel(s.metaPixelId);
+  initMetaPixel([s.metaPixelId, ...(s.extraPixelIds || [])]);
   route();
 }
 
