@@ -111,10 +111,20 @@ function sha256(val) {
   return crypto.createHash('sha256').update(String(val || '').trim().toLowerCase()).digest('hex');
 }
 
+function getPixelTargets(store) {
+  const list = [];
+  const p1 = (store.settings.metaPixelId || '').trim();
+  const t1 = (process.env.META_CAPI_TOKEN || store.settings.metaCapiToken || '').trim();
+  if (p1) list.push({ pixelId: p1, token: t1 });
+  const p2 = (process.env.META_PIXEL_ID_2 || store.settings.metaPixelId2 || '').trim();
+  const t2 = (process.env.META_CAPI_TOKEN_2 || store.settings.metaCapiToken2 || '').trim();
+  if (p2 && p2 !== p1) list.push({ pixelId: p2, token: t2 });
+  return list;
+}
+
 function sendCapiEvent(store, { eventName, eventId, sourceUrl, req, userData = {}, customData = {} }) {
-  const token = (process.env.META_CAPI_TOKEN || store.settings.metaCapiToken || '').trim();
-  const pixelId = (store.settings.metaPixelId || '').trim();
-  if (!token || !pixelId) return;
+  const targets = getPixelTargets(store).filter(x => x.token && x.pixelId);
+  if (!targets.length) return;
 
   const cookies = parseCookies(req);
   const clientIp = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
@@ -146,11 +156,14 @@ function sendCapiEvent(store, { eventName, eventId, sourceUrl, req, userData = {
     }]
   };
 
-  fetch(`https://graph.facebook.com/v21.0/${pixelId}/events?access_token=${encodeURIComponent(token)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  }).catch(err => console.error('CAPI error:', err.message));
+  const body = JSON.stringify(payload);
+  targets.forEach(({ pixelId, token }) => {
+    fetch(`https://graph.facebook.com/v21.0/${pixelId}/events?access_token=${encodeURIComponent(token)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body
+    }).catch(err => console.error(`CAPI error (${pixelId}):`, err.message));
+  });
 }
 
 function sendTelegramNotification(store, text) {
@@ -222,6 +235,7 @@ app.get('/api/store', (req, res) => {
       facebookUrl: store.settings.facebookUrl,
       instagramUrl: store.settings.instagramUrl,
       metaPixelId: store.settings.metaPixelId,
+      extraPixelIds: getPixelTargets(store).slice(1).map(x => x.pixelId),
       promoBanner: store.settings.promoBanner
     },
     products: store.products.filter(p => p.active !== false),
