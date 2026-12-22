@@ -207,6 +207,7 @@ function renderProduct(id) {
           ${product.oldPrice ? `<span class="price-old">${product.oldPrice} دج</span>` : ''}
           ${discount ? `<span class="badge-discount" style="position:static;">خصم ${discount}%</span>` : ''}
         </div>
+        <button type="button" class="btn btn-primary quick-scroll-btn" id="quickOrderJump">اطلب الآن — الدفع عند الاستلام 👇</button>
         ${product.description ? `<p class="detail-desc">${product.description}</p>` : ''}
 
         <div class="guarantee-hero-box">
@@ -259,7 +260,7 @@ function renderProduct(id) {
           `).join('')}
         </div>
 
-        <div class="order-box">
+        <div class="order-box" id="orderBox">
           <h3>اطلب الآن (الدفع عند الاستلام)</h3>
           <div id="orderFeedback"></div>
           <form id="orderForm">
@@ -334,7 +335,64 @@ function renderProduct(id) {
         </div>
       </div>
     </div>
+    <div class="mobile-sticky-bar" id="mobileStickyBar">
+      <div class="mobile-sticky-price">
+        <strong id="stickyTotalPrice">${product.price} دج</strong>
+        <span>الدفع عند الاستلام</span>
+      </div>
+      <button type="button" class="btn btn-primary" id="stickyOrderBtn">اطلب الآن 🛒</button>
+    </div>
   `;
+
+  document.body.classList.add('has-sticky-bar');
+  const orderBoxEl = document.getElementById('orderBox');
+  const submitBtnEl = document.getElementById('submitOrderBtn');
+  const stickyBarEl = document.getElementById('mobileStickyBar');
+  const stickyBtnEl = document.getElementById('stickyOrderBtn');
+  let isOrderBoxVisible = false;
+  let isSubmitVisible = false;
+
+  function scrollToOrderForm() {
+    if (!orderBoxEl) return;
+    orderBoxEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => document.getElementById('customerName')?.focus({ preventScroll: true }), 450);
+  }
+
+  document.getElementById('quickOrderJump')?.addEventListener('click', scrollToOrderForm);
+
+  function syncStickyBar() {
+    if (!stickyBarEl || !stickyBtnEl) return;
+    if (isSubmitVisible) {
+      stickyBarEl.classList.add('hidden');
+      return;
+    }
+    stickyBarEl.classList.remove('hidden');
+    if (isOrderBoxVisible) {
+      stickyBtnEl.textContent = 'تأكيد الطلب الآن ✅';
+    } else {
+      stickyBtnEl.textContent = 'اطلب الآن 🛒';
+    }
+  }
+
+  if ('IntersectionObserver' in window && orderBoxEl && submitBtnEl) {
+    const obs = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.target === submitBtnEl) isSubmitVisible = entry.isIntersecting;
+        if (entry.target === orderBoxEl) isOrderBoxVisible = entry.isIntersecting;
+      });
+      syncStickyBar();
+    }, { threshold: 0.15 });
+    obs.observe(orderBoxEl);
+    obs.observe(submitBtnEl);
+  }
+
+  stickyBtnEl?.addEventListener('click', () => {
+    if (isOrderBoxVisible) {
+      document.getElementById('orderForm')?.requestSubmit();
+    } else {
+      scrollToOrderForm();
+    }
+  });
 
   let addToCartTracked = false;
   function fireAddToCartOnce() {
@@ -430,17 +488,20 @@ function renderProduct(id) {
     document.getElementById('sumQty').textContent = qty;
     document.getElementById('sumProduct').textContent = `${prodSub} دج`;
 
+    const stickyTotalEl = document.getElementById('stickyTotalPrice');
     if (w) {
       document.getElementById('homeFeeLabel').textContent = `${w.homePrice} دج`;
       document.getElementById('officeFeeLabel').textContent = `${w.officePrice} دج`;
       const ship = deliveryType === 'office' ? w.officePrice : w.homePrice;
       document.getElementById('sumShipping').textContent = `${ship} دج`;
       document.getElementById('sumTotal').textContent = `${prodSub + ship} دج`;
+      if (stickyTotalEl) stickyTotalEl.textContent = `${prodSub + ship} دج`;
     } else {
       document.getElementById('homeFeeLabel').textContent = '-- دج';
       document.getElementById('officeFeeLabel').textContent = '-- دج';
       document.getElementById('sumShipping').textContent = 'اختر الولاية';
       document.getElementById('sumTotal').textContent = `${prodSub} دج`;
+      if (stickyTotalEl) stickyTotalEl.textContent = `${prodSub} دج`;
     }
   }
 
@@ -601,6 +662,8 @@ function renderProduct(id) {
         currency: 'DZD'
       }, data.order.id);
 
+      document.getElementById('mobileStickyBar')?.remove();
+      document.body.classList.remove('has-sticky-bar');
       document.querySelector('.order-box').innerHTML = `
         <div class="alert alert-success" style="padding:18px;line-height:1.8;">
           <h3 style="color:var(--success);margin-bottom:8px;">🎉 تم استلام طلبك بنجاح!</h3>
