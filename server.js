@@ -561,6 +561,72 @@ app.delete('/api/admin/abandoned/:id', requireAdmin, (req, res) => {
   res.json({ success: true });
 });
 
+app.post('/api/admin/abandoned/:id/convert', requireAdmin, (req, res) => {
+  const store = readStore();
+  const abn = store.abandonedCarts.find(a => a.id === req.params.id);
+  if (!abn) return res.status(404).json({ error: 'السلة المتروكة غير موجودة' });
+
+  const b = req.body || {};
+  const customerName = String(b.customerName ?? abn.customerName ?? '').trim();
+  const cleanPhone = String(b.phone ?? abn.phone ?? '').replace(/\s+/g, '');
+  if (!customerName || !/^0[567]\d{8}$/.test(cleanPhone)) {
+    return res.status(400).json({ error: 'يرجى التأكد من الاسم ورقم الهاتف الجزائري الصحيح (10 أرقام يبدأ بـ 05 أو 06 أو 07)' });
+  }
+
+  let wCode = Number(b.wilayaCode || 0);
+  if (!wCode && abn.wilayaName) {
+    const m = String(abn.wilayaName).match(/^(\d{1,2})\s*-/);
+    if (m) wCode = Number(m[1]);
+  }
+  const wilaya = store.wilayas.find(w => Number(w.code) === wCode);
+  if (!wilaya) return res.status(400).json({ error: 'يرجى اختيار الولاية' });
+
+  const product = store.products.find(p => String(p.id) === String(b.productId || abn.productId));
+  if (!product) return res.status(400).json({ error: 'المنتج غير موجود' });
+
+  const qty = Math.max(1, Math.min(20, Number(b.quantity) || 1));
+  const type = b.deliveryType === 'office' ? 'office' : 'home';
+  const shippingFee = type === 'office' ? Number(wilaya.officePrice) : Number(wilaya.homePrice);
+  const unitPrice = Number(product.price);
+  const totalPrice = unitPrice * qty + shippingFee;
+
+  const nextNum = (store.lastOrderNumber || 1000) + 1;
+  store.lastOrderNumber = nextNum;
+
+  const order = {
+    id: `CMD-${nextNum}`,
+    createdAt: new Date().toISOString(),
+    status: 'pending',
+    productId: product.id,
+    productName: product.name,
+    unitPrice,
+    color: String(b.color ?? abn.color ?? (product.colors[0]?.name || '')).trim(),
+    size: String(b.size ?? abn.size ?? (product.sizes[0] || '')).trim(),
+    quantity: qty,
+    shippingFee,
+    totalPrice,
+    deliveryType: type,
+    customerName,
+    phone: cleanPhone,
+    wilayaCode: wilaya.code,
+    wilayaName: wilaya.name,
+    commune: String(b.commune ?? abn.commune ?? '').trim(),
+    address: String(b.address || '').trim(),
+    notes: String(b.notes || 'محولة من سلة متروكة').trim()
+  };
+
+  store.orders.unshift(order);
+  store.abandonedCarts = store.abandonedCarts.filter(a => a.id !== req.params.id && a.phone !== cleanPhone);
+  writeStore(store);
+
+  sendTelegramNotification(
+    store,
+    `✅ تم تحويل سلة متروكة إلى طلبية (${order.id})!\n👤 الزبون: ${order.customerName}\n📞 الهاتف: ${order.phone}\n📍 الولاية: ${order.wilayaName} - ${order.commune}\n👗 المنتج: ${order.productName} (${order.color} / ${order.size}) × ${order.quantity}\n💰 المجموع: ${order.totalPrice} دج`
+  );
+
+  res.json({ success: true, order });
+});
+
 app.post('/api/admin/orders/:id/ecotrack', requireAdmin, async (req, res) => {
   const store = readStore();
   const order = store.orders.find(o => o.id === req.params.id);
