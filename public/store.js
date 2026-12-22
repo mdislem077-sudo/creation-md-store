@@ -108,6 +108,7 @@ function route() {
 }
 
 function renderHome() {
+  document.body.classList.remove('has-sticky-bar');
   const { settings, products } = STORE_DATA;
   const app = document.getElementById('app');
 
@@ -146,6 +147,7 @@ function renderHome() {
     </section>
     <div class="section-title">
       <span>الموديلات المتوفرة (${products.length})</span>
+      <span class="section-hint">اضغطي على الموديل للطلب 👇</span>
     </div>
     <section class="products-grid">${cardsHtml}</section>
   `;
@@ -207,7 +209,6 @@ function renderProduct(id) {
           ${product.oldPrice ? `<span class="price-old">${product.oldPrice} دج</span>` : ''}
           ${discount ? `<span class="badge-discount" style="position:static;">خصم ${discount}%</span>` : ''}
         </div>
-        <button type="button" class="btn btn-primary quick-scroll-btn" id="quickOrderJump">اطلب الآن — الدفع عند الاستلام 👇</button>
         ${product.description ? `<p class="detail-desc">${product.description}</p>` : ''}
 
         <div class="guarantee-hero-box">
