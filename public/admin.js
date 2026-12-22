@@ -559,25 +559,34 @@ function renderProductsTab() {
           <th>السعر</th>
           <th>المقاسات</th>
           <th>الألوان</th>
+          <th>المخزون</th>
           <th>الحالة</th>
           <th>تعديل / حذف</th>
         </tr>
       </thead>
       <tbody>
-        ${ADMIN_DATA.products.map(p => `
+        ${ADMIN_DATA.products.map(p => {
+          const vVals = Object.values(p.variantStock || {}).filter(v => v !== null && v !== undefined && v !== '');
+          const tracked = (p.colors || []).filter(c => c.stock !== null && c.stock !== undefined && c.stock !== '');
+          const totalStock = vVals.length ? vVals.reduce((s, v) => s + Number(v || 0), 0) : tracked.reduce((s, c) => s + Number(c.stock || 0), 0);
+          const hasTracking = vVals.length > 0 || tracked.length > 0;
+          const stockText = hasTracking ? (totalStock > 0 ? `${totalStock} قطعة${vVals.length ? ' (تركيبات)' : ''}` : '<span style="color:#b91c1c;font-weight:700;">نفذ (0)</span>') : '<span style="color:var(--muted);">مفتوح</span>';
+          return `
           <tr>
             <td><img src="${p.colors?.[0]?.image || ''}" style="width:46px;height:60px;object-fit:cover;border-radius:6px;" /></td>
             <td><strong>${p.name}</strong>${p.featured ? ' <span style="color:#c59b27;font-size:11px;">★ مميز</span>' : ''}</td>
             <td><strong>${p.price} دج</strong>${p.oldPrice ? `<br><span style="text-decoration:line-through;color:var(--muted);font-size:11px;">${p.oldPrice} دج</span>` : ''}</td>
             <td>${(p.sizes || []).join(', ')}</td>
             <td>${(p.colors || []).length} ألوان</td>
+            <td>${stockText}</td>
             <td>${p.active !== false ? '✅ نشط' : '⛔ مخفي'}</td>
             <td style="display:flex;gap:6px;">
               <button class="btn btn-outline edit-prod" data-id="${p.id}">تعديل</button>
               <button class="btn btn-danger del-prod" data-id="${p.id}">حذف</button>
             </td>
           </tr>
-        `).join('')}
+        `;
+        }).join('')}
       </tbody>
     </table>
   `;
@@ -604,8 +613,10 @@ function openProductModal(product) {
   const p = product ? JSON.parse(JSON.stringify(product)) : {
     name: '', price: 3000, oldPrice: '', fabric: '', description: '',
     sizes: ['M', 'L', 'XL', '2XL'], featured: false, active: true,
-    colors: [{ name: 'أسود', hex: '#111827', image: '', inStock: true }]
+    colors: [{ name: 'أسود', hex: '#111827', image: '', inStock: true }],
+    variantStock: {}
   };
+  if (!p.variantStock || typeof p.variantStock !== 'object') p.variantStock = {};
 
   const bg = document.createElement('div');
   bg.className = 'modal-bg';
@@ -625,10 +636,17 @@ function openProductModal(product) {
         <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="pFeatured" ${p.featured ? 'checked' : ''} style="width:auto;" /> منتج مميز</label>
       </div>
       <div style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
-        <strong>الألوان والصور</strong>
+        <strong>الألوان والصور والمخزون (اترك المخزون فارغًا للكمية المفتوحة)</strong>
         <button type="button" class="btn btn-outline" id="addColorBtn">+ لون</button>
       </div>
       <div id="colorsList"></div>
+      <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong>📊 تتبع مخزون التركيبات (اللون × المقاس)</strong>
+          <span style="font-size:11px;color:var(--muted);">اترك الخانة فارغة إذا غير محدد</span>
+        </div>
+        <div id="variantMatrixWrap" style="overflow-x:auto;"></div>
+      </div>
       <div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end;">
         <button type="button" class="btn btn-outline" id="closeModalBtn">إلغاء</button>
         <button type="button" class="btn btn-primary" id="saveProductBtn">حفظ المنتج</button>
@@ -644,13 +662,30 @@ function openProductModal(product) {
         <input type="text" placeholder="اسم اللون" value="${c.name}" data-idx="${idx}" data-f="name" />
         <input type="color" value="${c.hex || '#5b1e4d'}" data-idx="${idx}" data-f="hex" style="height:34px;padding:2px;" />
         <input type="text" placeholder="رابط الصورة أو ارفع صورة" value="${c.image || ''}" data-idx="${idx}" data-f="image" />
+        <input type="number" min="0" placeholder="المخزون" title="عدد القطع المتوفرة (اتركه فارغًا إذا غير محدود)" value="${c.stock !== null && c.stock !== undefined ? c.stock : ''}" data-idx="${idx}" data-f="stock" />
+        <label style="display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;"><input type="checkbox" class="in-stock-chk" data-idx="${idx}" ${c.inStock !== false ? 'checked' : ''} style="width:auto;" /> متوفر</label>
         <label class="btn btn-outline" style="margin:0;cursor:pointer;">رفع<input type="file" accept="image/*" class="up-img" data-idx="${idx}" style="display:none;" /></label>
         <button type="button" class="btn btn-danger rm-color" data-idx="${idx}">×</button>
       </div>
     `).join('');
 
     list.querySelectorAll('input[data-f]').forEach(inp => {
-      inp.addEventListener('input', () => { p.colors[inp.dataset.idx][inp.dataset.f] = inp.value; });
+      inp.addEventListener('input', () => {
+        const f = inp.dataset.f;
+        const c = p.colors[inp.dataset.idx];
+        if (f === 'stock') {
+          c.stock = inp.value === '' ? null : Math.max(0, Number(inp.value));
+          if (c.stock === 0) c.inStock = false;
+          else if (c.stock > 0) c.inStock = true;
+        } else {
+          c[f] = inp.value;
+        }
+      });
+    });
+    list.querySelectorAll('.in-stock-chk').forEach(chk => {
+      chk.addEventListener('change', () => {
+        p.colors[chk.dataset.idx].inStock = chk.checked;
+      });
     });
     list.querySelectorAll('.rm-color').forEach(btn => {
       btn.addEventListener('click', () => { p.colors.splice(Number(btn.dataset.idx), 1); drawColors(); });
@@ -670,10 +705,51 @@ function openProductModal(product) {
     });
   }
 
+  function drawVariantMatrix() {
+    const wrap = bg.querySelector('#variantMatrixWrap');
+    const sizesArr = bg.querySelector('#pSizes').value.split(',').map(s => s.trim()).filter(Boolean);
+    if (!sizesArr.length || !p.colors.length) {
+      wrap.innerHTML = '<p style="font-size:12px;color:var(--muted);">أضف ألوان ومقاسات لعرض جدول التركيبات</p>';
+      return;
+    }
+    wrap.innerHTML = `
+      <table style="font-size:12px;">
+        <thead>
+          <tr>
+            <th>اللون \\ المقاس</th>
+            ${sizesArr.map(s => `<th style="text-align:center;">${s}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${p.colors.map(c => `
+            <tr>
+              <td><strong>${c.name}</strong></td>
+              ${sizesArr.map(s => {
+                const key = `${c.name}|${s}`;
+                const val = p.variantStock[key] !== null && p.variantStock[key] !== undefined ? p.variantStock[key] : '';
+                return `<td style="padding:4px;"><input type="number" min="0" placeholder="∞" data-vkey="${key.replace(/"/g, '&quot;')}" value="${val}" style="width:60px;text-align:center;padding:4px;" /></td>`;
+              }).join('')}
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+    wrap.querySelectorAll('input[data-vkey]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        const k = inp.dataset.vkey;
+        if (inp.value === '') delete p.variantStock[k];
+        else p.variantStock[k] = Math.max(0, Number(inp.value));
+      });
+    });
+  }
+
   drawColors();
+  drawVariantMatrix();
+  bg.querySelector('#pSizes').addEventListener('input', drawVariantMatrix);
   bg.querySelector('#addColorBtn').addEventListener('click', () => {
     p.colors.push({ name: 'لون جديد', hex: '#5b1e4d', image: '', inStock: true });
     drawColors();
+    drawVariantMatrix();
   });
   bg.querySelector('#closeModalBtn').addEventListener('click', () => bg.remove());
   bg.querySelector('#saveProductBtn').addEventListener('click', async () => {
@@ -686,7 +762,8 @@ function openProductModal(product) {
       description: bg.querySelector('#pDesc').value,
       active: bg.querySelector('#pActive').checked,
       featured: bg.querySelector('#pFeatured').checked,
-      colors: p.colors
+      colors: p.colors,
+      variantStock: p.variantStock
     };
     const url = isNew ? '/api/admin/products' : `/api/admin/products/${p.id}`;
     const method = isNew ? 'POST' : 'PUT';

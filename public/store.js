@@ -247,12 +247,16 @@ function renderProduct(id) {
 
         <span class="option-label">اللون: <strong id="colorLabel">${colors[selectedColorIdx]?.name || ''}</strong></span>
         <div class="options-row" id="colorOptions">
-          ${colors.map((c, idx) => `
-            <button type="button" class="color-card-btn ${idx === selectedColorIdx ? 'active' : ''}" data-idx="${idx}" ${c.inStock === false ? 'disabled' : ''}>
+          ${colors.map((c, idx) => {
+            const outOfStock = c.inStock === false || (c.stock !== null && c.stock !== undefined && Number(c.stock) <= 0);
+            const lowStock = !outOfStock && c.stock !== null && c.stock !== undefined && Number(c.stock) <= 5;
+            return `
+            <button type="button" class="color-card-btn ${idx === selectedColorIdx ? 'active' : ''}" data-idx="${idx}" ${outOfStock ? 'disabled style="opacity:0.45;cursor:not-allowed;"' : ''}>
               <img src="${c.image}" alt="${c.name}" loading="lazy" />
-              <span>${c.name}</span>
+              <span>${c.name}${outOfStock ? ' (نفذ)' : (lowStock ? ` (${c.stock})` : '')}</span>
             </button>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
 
         <span class="option-label">المقاس: <strong id="sizeLabel">${selectedSize}</strong></span>
@@ -410,6 +414,30 @@ function renderProduct(id) {
     });
   }
 
+  function refreshSizeOptions() {
+    const cName = colors[selectedColorIdx]?.name || '';
+    const vMap = product.variantStock || {};
+    const sizeBtns = Array.from(document.querySelectorAll('#sizeOptions .pill-btn'));
+    let selectedAvailable = false;
+    sizeBtns.forEach(b => {
+      const s = b.dataset.size;
+      const vVal = vMap[`${cName}|${s}`];
+      const hasLimit = vVal !== null && vVal !== undefined && vVal !== '';
+      const out = hasLimit && Number(vVal) <= 0;
+      b.disabled = out;
+      b.style.opacity = out ? '0.45' : '';
+      b.style.cursor = out ? 'not-allowed' : '';
+      b.textContent = out ? `${s} (نفذ)` : (hasLimit && Number(vVal) <= 5 ? `${s} (${vVal})` : s);
+      if (s === selectedSize && !out) selectedAvailable = true;
+    });
+    if (!selectedAvailable) {
+      const firstOk = sizeBtns.find(b => !b.disabled);
+      if (firstOk) selectedSize = firstOk.dataset.size;
+    }
+    sizeBtns.forEach(b => b.classList.toggle('active', b.dataset.size === selectedSize && !b.disabled));
+    document.getElementById('sizeLabel').textContent = selectedSize;
+  }
+
   function selectColor(idx) {
     selectedColorIdx = idx;
     const c = colors[idx];
@@ -417,6 +445,7 @@ function renderProduct(id) {
     document.getElementById('colorLabel').textContent = c.name;
     document.querySelectorAll('#colorOptions .color-card-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.idx) === idx));
     document.querySelectorAll('#galleryThumbs .thumb-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.idx) === idx));
+    refreshSizeOptions();
     trackPixel('CustomizeProduct', {
       content_ids: [product.id],
       content_name: `${product.name} - ${c.name}`,
@@ -424,6 +453,8 @@ function renderProduct(id) {
       currency: 'DZD'
     });
   }
+
+  refreshSizeOptions();
 
   document.getElementById('colorOptions').addEventListener('click', e => {
     const btn = e.target.closest('.color-card-btn');
@@ -436,7 +467,7 @@ function renderProduct(id) {
 
   document.getElementById('sizeOptions').addEventListener('click', e => {
     const btn = e.target.closest('.pill-btn');
-    if (!btn) return;
+    if (!btn || btn.disabled) return;
     selectedSize = btn.dataset.size;
     document.getElementById('sizeLabel').textContent = selectedSize;
     document.querySelectorAll('#sizeOptions .pill-btn').forEach(b => b.classList.toggle('active', b === btn));
