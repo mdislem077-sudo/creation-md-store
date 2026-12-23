@@ -345,6 +345,30 @@ app.post('/api/track-view', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/track-behavior', (req, res) => {
+  const { type, productId, productName } = req.body || {};
+  const store = readStore();
+  if (!store.behaviorStats || typeof store.behaviorStats !== 'object') {
+    store.behaviorStats = { homeVisits: 0, scroll50: 0, scroll90: 0, productViews: {} };
+  }
+  if (!store.behaviorStats.productViews) store.behaviorStats.productViews = {};
+  if (type === 'home') store.behaviorStats.homeVisits = (store.behaviorStats.homeVisits || 0) + 1;
+  else if (type === 'scroll50') store.behaviorStats.scroll50 = (store.behaviorStats.scroll50 || 0) + 1;
+  else if (type === 'scroll90') store.behaviorStats.scroll90 = (store.behaviorStats.scroll90 || 0) + 1;
+  else if (type === 'product' && productId) {
+    const k = String(productId);
+    if (!store.behaviorStats.productViews[k]) {
+      store.behaviorStats.productViews[k] = { name: String(productName || k).slice(0, 80), views: 0 };
+    }
+    store.behaviorStats.productViews[k].name = String(productName || store.behaviorStats.productViews[k].name).slice(0, 80);
+    store.behaviorStats.productViews[k].views += 1;
+  } else {
+    return res.json({ ok: false });
+  }
+  writeStore(store);
+  res.json({ ok: true });
+});
+
 app.post('/api/capi', (req, res) => {
   const { eventName, eventId, sourceUrl, customData } = req.body || {};
   if (!eventName || !eventId) return res.json({ ok: false });
@@ -562,6 +586,7 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
     orders: store.orders,
     abandonedCarts: store.abandonedCarts,
     viewsChart,
+    behaviorStats: store.behaviorStats || { homeVisits: 0, scroll50: 0, scroll90: 0, productViews: {} },
     wilayas: store.wilayas
   });
 });
