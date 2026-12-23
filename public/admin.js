@@ -192,8 +192,56 @@ function renderViewsChartHtml(chartData) {
   `;
 }
 
+function renderBehaviorHtml(behaviorStats) {
+  const b = behaviorStats || { homeVisits: 0, scroll50: 0, scroll90: 0, productViews: {} };
+  const hv = Number(b.homeVisits || 0);
+  const s50 = Number(b.scroll50 || 0);
+  const s90 = Number(b.scroll90 || 0);
+  const pct50 = hv ? Math.min(100, Math.round((s50 / hv) * 100)) : 0;
+  const pct90 = hv ? Math.min(100, Math.round((s90 / hv) * 100)) : 0;
+  const pEntries = Object.values(b.productViews || {}).sort((a, z) => (z.views || 0) - (a.views || 0));
+  const maxPV = Math.max(1, ...pEntries.map(x => Number(x.views || 0)));
+
+  return `
+    <div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:6px;">
+        <strong style="font-size:15px;">📱 تتبع نزول الزبائن في الرئيسية ومشاهدات كل موديل</strong>
+        <span style="font-size:12px;color:var(--muted);">يبين لك إذا كانو يهبطو ويشوفو كامل الموديلات</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:${pEntries.length ? '14px' : '0'};">
+        <div style="background:#faf7f4;border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+          <div style="font-size:12px;color:var(--muted);">زيارات الرئيسية</div>
+          <div style="font-size:20px;font-weight:800;color:var(--primary);">${hv}</div>
+        </div>
+        <div style="background:#faf7f4;border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+          <div style="font-size:12px;color:var(--muted);">هبطو لنصف الصفحة (50%)</div>
+          <div style="font-size:20px;font-weight:800;color:#7c2d69;">${s50} <span style="font-size:13px;color:var(--muted);">(${pct50}%)</span></div>
+        </div>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;">
+          <div style="font-size:12px;color:#166534;">وصلو لأسفل (شافو كل الموديلات)</div>
+          <div style="font-size:20px;font-weight:800;color:#15803d;">${s90} <span style="font-size:13px;">(${pct90}%)</span></div>
+        </div>
+      </div>
+      ${pEntries.length ? `
+        <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;gap:7px;">
+          <div style="font-size:13px;font-weight:700;">مشاهدات كل موديل:</div>
+          ${pEntries.map(x => `
+            <div style="display:grid;grid-template-columns:160px 1fr 50px;gap:8px;align-items:center;font-size:12px;">
+              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700;">${x.name}</span>
+              <div style="height:10px;background:#f3eaf1;border-radius:999px;overflow:hidden;">
+                <div style="height:100%;width:${Math.max(4, Math.round((x.views / maxPV) * 100))}%;background:#5b1e4d;border-radius:999px;"></div>
+              </div>
+              <strong style="text-align:left;color:var(--primary);">${x.views}</strong>
+            </div>
+          `).join('')}
+        </div>
+      ` : '<div style="font-size:12px;color:var(--muted);">سيبدأ عدّ مشاهدات كل موديل تلقائيًا من الزيارات القادمة.</div>'}
+    </div>
+  `;
+}
+
 function renderDashboard() {
-  const { orders, abandonedCarts = [], viewsChart = [] } = ADMIN_DATA;
+  const { orders, abandonedCarts = [], viewsChart = [], behaviorStats } = ADMIN_DATA;
   const totalRev = orders.filter(o => o.status !== 'cancelled').reduce((s, o) => s + Number(o.totalPrice || 0), 0);
   const pendingCount = orders.filter(o => o.status === 'pending').length;
   const confirmedCount = orders.filter(o => o.status === 'confirmed' || o.status === 'shipped').length;
@@ -213,6 +261,7 @@ function renderDashboard() {
     </div>
 
     ${renderViewsChartHtml(viewsChart)}
+    ${renderBehaviorHtml(behaviorStats)}
 
     <div class="tabs">
       <button class="tab-btn ${ACTIVE_TAB === 'orders' ? 'active' : ''}" data-tab="orders">📦 الطلبيات (${orders.length})</button>

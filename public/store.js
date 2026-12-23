@@ -108,7 +108,24 @@ function route() {
   }
 }
 
+let activeScrollHandler = null;
+function detachScrollTracker() {
+  if (activeScrollHandler) {
+    window.removeEventListener('scroll', activeScrollHandler);
+    activeScrollHandler = null;
+  }
+}
+
+function sendBehavior(payload) {
+  fetch('/api/track-behavior', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }).catch(() => {});
+}
+
 function renderHome() {
+  detachScrollTracker();
   document.body.classList.remove('has-sticky-bar');
   const { settings, products } = STORE_DATA;
   const app = document.getElementById('app');
@@ -152,9 +169,28 @@ function renderHome() {
     </div>
     <section class="products-grid">${cardsHtml}</section>
   `;
+
+  sendBehavior({ type: 'home' });
+  let sent50 = false;
+  let sent90 = false;
+  activeScrollHandler = () => {
+    const docH = Math.max(1, document.documentElement.scrollHeight);
+    const pct = ((window.scrollY + window.innerHeight) / docH) * 100;
+    if (!sent50 && pct >= 50) {
+      sent50 = true;
+      sendBehavior({ type: 'scroll50' });
+    }
+    if (!sent90 && pct >= 88) {
+      sent90 = true;
+      sendBehavior({ type: 'scroll90' });
+      detachScrollTracker();
+    }
+  };
+  window.addEventListener('scroll', activeScrollHandler, { passive: true });
 }
 
 function renderProduct(id) {
+  detachScrollTracker();
   const product = STORE_DATA.products.find(p => String(p.id) === String(id));
   const app = document.getElementById('app');
   if (!product) {
@@ -169,6 +205,7 @@ function renderProduct(id) {
     value: product.price,
     currency: 'DZD'
   });
+  sendBehavior({ type: 'product', productId: product.id, productName: product.name });
 
   const colors = product.colors || [];
   let selectedColorIdx = Math.max(0, colors.findIndex(c => c.inStock !== false));
