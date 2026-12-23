@@ -165,7 +165,7 @@ function renderHome() {
     </section>
     <div class="section-title">
       <span>الموديلات المتوفرة (${products.length})</span>
-      <span class="section-hint">اضغطي على الموديل للطلب 👇</span>
+      <span class="section-hint">اهبطي لتحت باش تشوفي كامل الموديلات 👇</span>
     </div>
     <section class="products-grid">${cardsHtml}</section>
   `;
