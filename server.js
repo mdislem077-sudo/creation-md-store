@@ -738,6 +738,36 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
   const matchedTrackings = new Set();
   const matchedRefs = new Set();
 
+  function extractDeliveredDate(info, fallbackIso) {
+    if (!info || typeof info !== 'object') return fallbackIso || '';
+    const hist = info.activity || info.history || info.data?.activity || info.data?.history || [];
+    if (Array.isArray(hist)) {
+      const matches = hist.filter(ev => classifyEcotrackStatus(ev.status || ev.event || ev.etat || ev.statut || ev.libelle || '') === 'delivered');
+      if (matches.length) {
+        const dtRaw = matches[matches.length - 1].date || matches[matches.length - 1].created_at || matches[matches.length - 1].timestamp || matches[0].date || '';
+        const m = String(dtRaw).match(/(\d{4}-\d{2}-\d{2})/);
+        if (m) return `${m[1]}T12:00:00.000Z`;
+      }
+    }
+    const direct = info.date_livraison || info.delivered_at || info.last_updated_at || info.updated_at || info.data?.date_livraison || info.data?.updated_at || '';
+    const md = String(direct).match(/(\d{4}-\d{2}-\d{2})/);
+    if (md) return `${md[1]}T12:00:00.000Z`;
+    return fallbackIso || '';
+  }
+
+  async function fetchRealDeliveredDate(tracking, fallbackIso) {
+    if (!tracking || tracking === 'تم الإرسال') return fallbackIso || '';
+    try {
+      const r = await fetch(`${url}/api/v1/get/tracking/info?tracking=${encodeURIComponent(tracking)}`, { headers });
+      if (r.ok) {
+        const d = await r.json().catch(() => null);
+        const dt = extractDeliveredDate(d, '');
+        if (dt) return dt;
+      }
+    } catch {}
+    return fallbackIso || '';
+  }
+
   for (const order of store.orders) {
     let remote = (order.tracking && fetchedMap.get(String(order.tracking))) || refMap.get(String(order.id));
     if (!remote && order.tracking && order.tracking !== 'تم الإرسال') {
@@ -748,7 +778,7 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
           const hist = d?.activity || d?.history || d?.data?.activity || [];
           const lastEv = Array.isArray(hist) && hist.length ? (hist[hist.length - 1]?.status || hist[hist.length - 1]?.event || hist[0]?.status || '') : '';
           const st = d?.status || d?.etat || d?.statut || d?.data?.status || lastEv || '';
-          if (st) remote = { tracking: order.tracking, status: String(st) };
+          if (st) remote = { tracking: order.tracking, status: String(st), raw: d };
         }
       } catch {}
     }
@@ -764,8 +794,15 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
     if (mapped === 'delivered') {
       if (order.status !== 'delivered') {
         order.status = 'delivered';
-        if (!order.deliveredAt) order.deliveredAt = new Date().toISOString();
         updated++;
+      }
+      if (!order.ecotrackDeliveredAt) {
+        const fromRaw = extractDeliveredDate(remote.raw, '');
+        const realDt = await fetchRealDeliveredDate(order.tracking, fromRaw || order.deliveredAt || order.createdAt);
+        if (realDt) {
+          order.ecotrackDeliveredAt = realDt;
+          order.deliveredAt = realDt;
+        }
       }
       order.ecotrackReturned = false;
       deliveredCount++;
@@ -783,6 +820,7 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
   }
 
   // Import unmatched remote Ecotrack orders (e.g. older dzbuild orders) into fin.externalOrders
+  const prevExtMap = new Map((fin.externalOrders || []).map(x => [String(x.tracking), x]));
   const externalOrders = [];
   for (const [trk, entry] of fetchedMap.entries()) {
     if (matchedTrackings.has(trk) || (entry.reference && matchedRefs.has(String(entry.reference)))) continue;
@@ -799,11 +837,19 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
     const mapped = classifyEcotrackStatus(entry.status);
     const createdAtRaw = raw.created_at || raw.date_creation || raw.date || '';
     const dateStr = createdAtRaw ? String(createdAtRaw).slice(0, 10) : '';
+    const prevExt = prevExtMap.get(trk);
+    let ecotrackDeliveredAt = prevExt?.ecotrackDeliveredAt || '';
+    if (mapped === 'delivered' && !ecotrackDeliveredAt) {
+      const fromRaw = extractDeliveredDate(raw, '');
+      ecotrackDeliveredAt = await fetchRealDeliveredDate(trk, fromRaw || (dateStr ? `${dateStr}T12:00:00.000Z` : ''));
+    }
 
     externalOrders.push({
       id: String(entry.reference || trk),
       tracking: trk,
       createdAt: dateStr ? `${dateStr}T12:00:00.000Z` : new Date().toISOString(),
+      deliveredAt: ecotrackDeliveredAt || undefined,
+      ecotrackDeliveredAt: ecotrackDeliveredAt || undefined,
       status: mapped === 'delivered' ? 'delivered' : (mapped === 'returned' ? 'cancelled' : (mapped === 'shipped' ? 'shipped' : 'pending')),
       ecotrackStatus: entry.status,
       ecotrackReturned: mapped === 'returned',
