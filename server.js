@@ -30,15 +30,8 @@ app.get('/health', (req, res) => {
   res.json({ ok: true, service: 'creation-md-store', time: new Date().toISOString() });
 });
 
-// File upload config for product images
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname || '.webp').toLowerCase() || '.webp';
-    cb(null, `prod_${Date.now()}_${crypto.randomBytes(3).toString('hex')}${ext}`);
-  }
-});
-const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
+// File upload config for product images (memoryStorage so uploads persist in PostgreSQL on Render)
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
 
 // In-memory admin sessions (token -> expiry)
 const sessions = new Map();
@@ -61,6 +54,14 @@ async function initDatabase() {
         id INTEGER PRIMARY KEY,
         data JSONB NOT NULL,
         updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await pgPool.query(`
+      CREATE TABLE IF NOT EXISTS uploaded_images (
+        id TEXT PRIMARY KEY,
+        mime TEXT NOT NULL,
+        data BYTEA NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW()
       )
     `);
     const res = await pgPool.query('SELECT data FROM store_state WHERE id = 1');
@@ -751,8 +752,50 @@ app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
   const store = readStore();
   const order = store.orders.find(o => o.id === req.params.id);
   if (!order) return res.status(404).json({ error: 'الطلب غير موجود' });
-  if (req.body.status) order.status = req.body.status;
-  if (req.body.notes !== undefined) order.notes = String(req.body.notes);
+  const b = req.body || {};
+
+  if (b.customerName !== undefined) {
+    const name = String(b.customerName).trim();
+    if (!name) return res.status(400).json({ error: 'يرجى إدخال اسم الزبون' });
+    order.customerName = name;
+  }
+  if (b.phone !== undefined) {
+    const cleanPhone = String(b.phone).replace(/\s+/g, '');
+    if (!/^0[567]\d{8}$/.test(cleanPhone)) {
+      return res.status(400).json({ error: 'رقم الهاتف الجزائري غير صالح (10 أرقام يبدأ بـ 05 أو 06 أو 07)' });
+    }
+    order.phone = cleanPhone;
+  }
+  if (b.wilayaCode !== undefined) {
+    const wilaya = store.wilayas.find(w => Number(w.code) === Number(b.wilayaCode));
+    if (!wilaya) return res.status(400).json({ error: 'الولاية غير صالحة' });
+    order.wilayaCode = wilaya.code;
+    order.wilayaName = wilaya.name;
+  }
+  if (b.commune !== undefined) order.commune = String(b.commune).trim();
+  if (b.deliveryType !== undefined) order.deliveryType = b.deliveryType === 'office' ? 'office' : 'home';
+  if (b.address !== undefined) order.address = String(b.address).trim();
+  if (b.productId !== undefined) {
+    const prod = store.products.find(p => String(p.id) === String(b.productId));
+    if (prod) {
+      order.productId = prod.id;
+      order.productName = prod.name;
+      if (b.unitPrice === undefined) order.unitPrice = Number(prod.price) || 0;
+    }
+  }
+  if (b.productName !== undefined && !b.productId) order.productName = String(b.productName).trim();
+  if (b.color !== undefined) order.color = String(b.color).trim();
+  if (b.size !== undefined) order.size = String(b.size).trim();
+  if (b.quantity !== undefined) order.quantity = Math.max(1, Math.min(50, Number(b.quantity) || 1));
+  if (b.unitPrice !== undefined) order.unitPrice = Math.max(0, Number(b.unitPrice) || 0);
+  if (b.shippingFee !== undefined) order.shippingFee = Math.max(0, Number(b.shippingFee) || 0);
+  if (b.totalPrice !== undefined && b.totalPrice !== '' && b.totalPrice !== null) {
+    order.totalPrice = Math.max(0, Number(b.totalPrice) || 0);
+  } else if (b.quantity !== undefined || b.unitPrice !== undefined || b.shippingFee !== undefined || b.productId !== undefined) {
+    order.totalPrice = (Number(order.unitPrice) || 0) * (Number(order.quantity) || 1) + (Number(order.shippingFee) || 0);
+  }
+  if (b.status) order.status = b.status;
+  if (b.notes !== undefined) order.notes = String(b.notes);
   writeStore(store);
   res.json({ success: true, order });
 });
@@ -849,9 +892,51 @@ app.post('/api/admin/products/:id/move-top', requireAdmin, (req, res) => {
   res.json({ success: true, products: store.products });
 });
 
-app.post('/api/admin/upload', requireAdmin, upload.single('image'), (req, res) => {
+app.post('/api/admin/upload', requireAdmin, upload.single('image'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'لم يتم اختيار صورة' });
-  res.json({ url: `/uploads/${req.file.filename}` });
+  const mime = String(req.file.mimetype || 'image/jpeg').startsWith('image/') ? req.file.mimetype : 'image/jpeg';
+  const extMap = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
+  const ext = extMap[mime] || path.extname(req.file.originalname || '.jpg').toLowerCase() || '.jpg';
+  const imgId = `prod_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+
+  if (pgPool) {
+    try {
+      await pgPool.query(
+        'INSERT INTO uploaded_images (id, mime, data) VALUES ($1, $2, $3)',
+        [imgId, mime, req.file.buffer]
+      );
+      return res.json({ url: `/api/images/${imgId}`, id: imgId, persistent: true });
+    } catch (err) {
+      console.error('PG image upload error:', err.message);
+      return res.status(500).json({ error: 'تعذر حفظ الصورة في قاعدة البيانات' });
+    }
+  }
+
+  try {
+    const filename = `${imgId}${ext}`;
+    fs.writeFileSync(path.join(UPLOAD_DIR, filename), req.file.buffer);
+    return res.json({ url: `/uploads/${filename}`, id: imgId, persistent: false });
+  } catch (err) {
+    return res.status(500).json({ error: 'تعذر حفظ الصورة على الخادم' });
+  }
+});
+
+app.get('/api/images/:id', async (req, res) => {
+  const id = String(req.params.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!id) return res.status(404).end();
+  if (pgPool) {
+    try {
+      const r = await pgPool.query('SELECT mime, data FROM uploaded_images WHERE id = $1', [id]);
+      if (r.rows.length) {
+        res.setHeader('Content-Type', r.rows[0].mime);
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        return res.send(r.rows[0].data);
+      }
+    } catch (err) {
+      console.error('PG image read error:', err.message);
+    }
+  }
+  return res.status(404).end();
 });
 
 app.put('/api/admin/wilayas', requireAdmin, (req, res) => {
