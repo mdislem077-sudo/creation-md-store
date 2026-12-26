@@ -221,6 +221,34 @@ function renderProduct(id) {
     `<option value="${w.code}">${String(w.code).padStart(2, '0')} - ${w.name}</option>`
   ).join('');
 
+  const relatedProducts = (STORE_DATA.products || []).filter(p => String(p.id) !== String(product.id));
+  const relatedHtml = relatedProducts.length ? `
+    <section class="related-section">
+      <h2 class="related-title">قد يعجبك أيضاً</h2>
+      <div class="related-grid">
+        ${relatedProducts.map(rp => {
+          const rImg = rp.colors?.[0]?.image || '';
+          const hasDisc = rp.oldPrice && rp.oldPrice > rp.price;
+          return `
+            <a href="/product/${rp.id}" class="related-card">
+              <div class="related-img-wrap">
+                <img src="${rImg}" alt="${rp.name}" loading="lazy" />
+                ${hasDisc ? '<span class="related-badge">تخفيض</span>' : ''}
+              </div>
+              <div class="related-body">
+                <div class="related-name">${rp.name}</div>
+                <div class="related-price">
+                  <span class="price-now">${rp.price} دج</span>
+                  ${hasDisc ? `<span class="price-old">${rp.oldPrice} دج</span>` : ''}
+                </div>
+              </div>
+            </a>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  ` : '';
+
   app.innerHTML = `
     <div style="margin-bottom:14px;font-size:13px;color:var(--muted);">
       <a href="/">الرئيسية</a> / <span>${product.name}</span>
@@ -389,6 +417,7 @@ function renderProduct(id) {
         </div>
       </div>
     </div>
+    ${relatedHtml}
     <div class="mobile-sticky-bar" id="mobileStickyBar">
       <div class="mobile-sticky-price">
         <strong id="stickyTotalPrice">${product.price} دج</strong>

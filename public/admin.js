@@ -353,7 +353,10 @@ function renderOrdersTab() {
                   ? `<span style="color:var(--success);font-weight:700;font-size:12px;">📦 ${o.tracking}</span>`
                   : `<button class="btn btn-primary send-eco" data-id="${o.id}" style="font-size:11px;padding:6px 10px;">🚚 إرسال</button>`}
               </td>
-              <td><button class="btn btn-danger del-order" data-id="${o.id}">حذف</button></td>
+              <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-outline edit-order" data-id="${o.id}" style="padding:6px 10px;">✏️ تعديل</button>
+                <button class="btn btn-danger del-order" data-id="${o.id}" style="padding:6px 10px;">حذف</button>
+              </td>
             </tr>
           `).join('')}
         </tbody>
@@ -409,6 +412,13 @@ function renderOrdersTab() {
       });
     });
 
+    document.querySelectorAll('.edit-order').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const order = ADMIN_DATA.orders.find(x => x.id === btn.dataset.id);
+        if (order) openEditOrderModal(order);
+      });
+    });
+
     document.querySelectorAll('.del-order').forEach(btn => {
       btn.addEventListener('click', async () => {
         if (!confirm('هل تريد حذف هذا الطلب؟')) return;
@@ -422,6 +432,151 @@ function renderOrdersTab() {
   document.getElementById('orderSearch').addEventListener('input', drawTable);
   document.getElementById('orderStatusFilter').addEventListener('change', drawTable);
   drawTable();
+}
+
+function openEditOrderModal(order) {
+  const esc = s => String(s ?? '').replace(/"/g, '&quot;');
+  const wilayaOpts = (ADMIN_DATA.wilayas || []).map(w =>
+    `<option value="${w.code}" ${Number(w.code) === Number(order.wilayaCode) ? 'selected' : ''}>${String(w.code).padStart(2, '0')} - ${w.name} (منزل: ${w.homePrice} / مكتب: ${w.officePrice})</option>`
+  ).join('');
+  const prodOpts = (ADMIN_DATA.products || []).map(p =>
+    `<option value="${p.id}" ${String(p.id) === String(order.productId) ? 'selected' : ''}>${p.name} (${p.price} دج)</option>`
+  ).join('');
+  const statusOpts = ORDER_STATUSES.map(s =>
+    `<option value="${s.value}" ${order.status === s.value ? 'selected' : ''}>${s.label}</option>`
+  ).join('');
+
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `
+    <div class="modal">
+      <div class="toolbar">
+        <h3>✏️ تعديل الطلبية: ${order.id}</h3>
+        <button class="btn btn-outline" id="closeEditOrder">إلغاء</button>
+      </div>
+      <div id="editOrderErr" style="color:#b91c1c;font-weight:700;font-size:13px;margin-bottom:8px;"></div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div><label style="font-size:12px;font-weight:700;">اسم الزبون *</label><input id="eoName" value="${esc(order.customerName)}" /></div>
+        <div><label style="font-size:12px;font-weight:700;">رقم الهاتف *</label><input id="eoPhone" value="${esc(order.phone)}" /></div>
+      </div>
+      <div style="margin-bottom:10px;">
+        <label style="font-size:12px;font-weight:700;">المنتج</label>
+        <select id="eoProduct">${prodOpts}</select>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div><label style="font-size:12px;font-weight:700;">اللون</label><input id="eoColor" value="${esc(order.color)}" /></div>
+        <div><label style="font-size:12px;font-weight:700;">المقاس</label><input id="eoSize" value="${esc(order.size)}" /></div>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div><label style="font-size:12px;font-weight:700;">الولاية *</label><select id="eoWilaya">${wilayaOpts}</select></div>
+        <div><label style="font-size:12px;font-weight:700;">البلدية</label><input id="eoCommune" value="${esc(order.commune)}" /></div>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:700;">طريقة التوصيل</label>
+          <select id="eoDelivery">
+            <option value="home" ${order.deliveryType !== 'office' ? 'selected' : ''}>🏠 للمنزل</option>
+            <option value="office" ${order.deliveryType === 'office' ? 'selected' : ''}>🏢 للمكتب</option>
+          </select>
+        </div>
+        <div><label style="font-size:12px;font-weight:700;">العنوان</label><input id="eoAddress" value="${esc(order.address)}" /></div>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div><label style="font-size:12px;font-weight:700;">سعر القطعة (دج)</label><input type="number" min="0" id="eoUnitPrice" value="${Number(order.unitPrice || 0)}" /></div>
+        <div><label style="font-size:12px;font-weight:700;">الكمية</label><input type="number" min="1" max="50" id="eoQty" value="${Number(order.quantity || 1)}" /></div>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div><label style="font-size:12px;font-weight:700;">سعر التوصيل (دج)</label><input type="number" min="0" id="eoShipping" value="${Number(order.shippingFee || 0)}" /></div>
+        <div><label style="font-size:12px;font-weight:700;">المجموع الكلي (دج)</label><input type="number" min="0" id="eoTotal" value="${Number(order.totalPrice || 0)}" style="font-weight:800;color:var(--primary);" /></div>
+      </div>
+      <div style="margin-bottom:10px;">
+        <label style="font-size:12px;font-weight:700;">حالة الطلبية</label>
+        <select id="eoStatus">${statusOpts}</select>
+      </div>
+      <div style="margin-bottom:12px;">
+        <label style="font-size:12px;font-weight:700;">ملاحظات</label>
+        <textarea id="eoNotes" rows="2">${esc(order.notes)}</textarea>
+      </div>
+      <button class="btn btn-primary" id="saveEditOrderBtn" style="width:100%;padding:11px;">حفظ التعديلات ✅</button>
+    </div>
+  `;
+  document.body.appendChild(bg);
+  bg.querySelector('#closeEditOrder').addEventListener('click', () => bg.remove());
+  bg.addEventListener('click', e => { if (e.target === bg) bg.remove(); });
+
+  function recalcTotal() {
+    const up = Number(bg.querySelector('#eoUnitPrice').value) || 0;
+    const q = Math.max(1, Number(bg.querySelector('#eoQty').value) || 1);
+    const sh = Number(bg.querySelector('#eoShipping').value) || 0;
+    bg.querySelector('#eoTotal').value = up * q + sh;
+  }
+  function recalcShipping() {
+    const w = (ADMIN_DATA.wilayas || []).find(x => Number(x.code) === Number(bg.querySelector('#eoWilaya').value));
+    if (w) {
+      const dt = bg.querySelector('#eoDelivery').value;
+      bg.querySelector('#eoShipping').value = dt === 'office' ? w.officePrice : w.homePrice;
+      recalcTotal();
+    }
+  }
+  bg.querySelector('#eoProduct').addEventListener('change', () => {
+    const prod = (ADMIN_DATA.products || []).find(x => String(x.id) === String(bg.querySelector('#eoProduct').value));
+    if (prod) {
+      bg.querySelector('#eoUnitPrice').value = prod.price;
+      recalcTotal();
+    }
+  });
+  bg.querySelector('#eoWilaya').addEventListener('change', recalcShipping);
+  bg.querySelector('#eoDelivery').addEventListener('change', recalcShipping);
+  bg.querySelector('#eoUnitPrice').addEventListener('input', recalcTotal);
+  bg.querySelector('#eoQty').addEventListener('input', recalcTotal);
+  bg.querySelector('#eoShipping').addEventListener('input', recalcTotal);
+
+  bg.querySelector('#saveEditOrderBtn').addEventListener('click', async () => {
+    const btn = bg.querySelector('#saveEditOrderBtn');
+    const errEl = bg.querySelector('#editOrderErr');
+    errEl.textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'جاري الحفظ...';
+    try {
+      const res = await fetch(`/api/admin/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName: bg.querySelector('#eoName').value,
+          phone: bg.querySelector('#eoPhone').value,
+          productId: bg.querySelector('#eoProduct').value,
+          color: bg.querySelector('#eoColor').value,
+          size: bg.querySelector('#eoSize').value,
+          wilayaCode: bg.querySelector('#eoWilaya').value,
+          commune: bg.querySelector('#eoCommune').value,
+          deliveryType: bg.querySelector('#eoDelivery').value,
+          address: bg.querySelector('#eoAddress').value,
+          unitPrice: Number(bg.querySelector('#eoUnitPrice').value),
+          quantity: Number(bg.querySelector('#eoQty').value),
+          shippingFee: Number(bg.querySelector('#eoShipping').value),
+          totalPrice: Number(bg.querySelector('#eoTotal').value),
+          status: bg.querySelector('#eoStatus').value,
+          notes: bg.querySelector('#eoNotes').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || 'تعذر حفظ التعديلات';
+        btn.disabled = false;
+        btn.textContent = 'حفظ التعديلات ✅';
+        return;
+      }
+      const idx = ADMIN_DATA.orders.findIndex(x => x.id === data.order.id);
+      if (idx !== -1) ADMIN_DATA.orders[idx] = data.order;
+      bg.remove();
+      renderDashboard();
+      if (typeof showLiveToast === 'function') showLiveToast(`✅ تم تحديث الطلبية ${data.order.id}`);
+    } catch {
+      errEl.textContent = 'تعذر الاتصال بالخادم';
+      btn.disabled = false;
+      btn.textContent = 'حفظ التعديلات ✅';
+    }
+  });
 }
 
 function renderAbandonedTab() {
@@ -684,10 +839,14 @@ function openProductModal(product) {
         <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="pActive" ${p.active !== false ? 'checked' : ''} style="width:auto;" /> ظاهر في المتجر</label>
         <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="pFeatured" ${p.featured ? 'checked' : ''} style="width:auto;" /> منتج مميز</label>
       </div>
-      <div style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
+      <div style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
         <strong>الألوان والصور والمخزون (اترك المخزون فارغًا للكمية المفتوحة)</strong>
-        <button type="button" class="btn btn-outline" id="addColorBtn">+ لون</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <label class="btn btn-primary" style="margin:0;cursor:pointer;background:#15803d;">📸 رفع صور متعددة<input type="file" accept="image/*" multiple id="multiUploadInput" style="display:none;" /></label>
+          <button type="button" class="btn btn-outline" id="addColorBtn">+ لون</button>
+        </div>
       </div>
+      <div id="uploadStatusMsg" style="font-size:12px;font-weight:700;margin-bottom:8px;"></div>
       <div id="colorsList"></div>
       <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -704,16 +863,47 @@ function openProductModal(product) {
   `;
   document.body.appendChild(bg);
 
+  async function compressAndUploadImage(file) {
+    let fileToSend = file;
+    try {
+      if (file.size > 900 * 1024 && file.type.startsWith('image/')) {
+        const bitmap = await createImageBitmap(file);
+        const maxW = 1200;
+        const scale = bitmap.width > maxW ? maxW / bitmap.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(bitmap.width * scale);
+        canvas.height = Math.round(bitmap.height * scale);
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.85));
+        if (blob) fileToSend = new File([blob], file.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' });
+      }
+    } catch {}
+    const fd = new FormData();
+    fd.append('image', fileToSend);
+    const r = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.url) throw new Error(d.error || 'فشل رفع الصورة');
+    return d.url;
+  }
+
+  function setUploadMsg(text, isErr) {
+    const el = bg.querySelector('#uploadStatusMsg');
+    if (!el) return;
+    el.style.color = isErr ? '#b91c1c' : '#15803d';
+    el.textContent = text;
+  }
+
   function drawColors() {
     const list = bg.querySelector('#colorsList');
     list.innerHTML = p.colors.map((c, idx) => `
       <div class="color-row">
+        <div class="color-thumb">${c.image ? `<img src="${c.image}" alt="" />` : '📷'}</div>
         <input type="text" placeholder="اسم اللون" value="${c.name}" data-idx="${idx}" data-f="name" />
         <input type="color" value="${c.hex || '#5b1e4d'}" data-idx="${idx}" data-f="hex" style="height:34px;padding:2px;" />
-        <input type="text" placeholder="رابط الصورة أو ارفع صورة" value="${c.image || ''}" data-idx="${idx}" data-f="image" />
+        <input type="text" placeholder="رابط الصورة أو ارفع" value="${c.image || ''}" data-idx="${idx}" data-f="image" />
         <input type="number" min="0" placeholder="المخزون" title="عدد القطع المتوفرة (اتركه فارغًا إذا غير محدود)" value="${c.stock !== null && c.stock !== undefined ? c.stock : ''}" data-idx="${idx}" data-f="stock" />
         <label style="display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;"><input type="checkbox" class="in-stock-chk" data-idx="${idx}" ${c.inStock !== false ? 'checked' : ''} style="width:auto;" /> متوفر</label>
-        <label class="btn btn-outline" style="margin:0;cursor:pointer;">رفع<input type="file" accept="image/*" class="up-img" data-idx="${idx}" style="display:none;" /></label>
+        <label class="btn btn-outline" style="margin:0;cursor:pointer;white-space:nowrap;">📤 رفع<input type="file" accept="image/*" class="up-img" data-idx="${idx}" style="display:none;" /></label>
         <button type="button" class="btn btn-danger rm-color" data-idx="${idx}">×</button>
       </div>
     `).join('');
@@ -728,6 +918,10 @@ function openProductModal(product) {
           else if (c.stock > 0) c.inStock = true;
         } else {
           c[f] = inp.value;
+          if (f === 'image') {
+            const thumb = inp.closest('.color-row')?.querySelector('.color-thumb');
+            if (thumb) thumb.innerHTML = inp.value ? `<img src="${inp.value}" alt="" />` : '📷';
+          }
         }
       });
     });
@@ -737,22 +931,50 @@ function openProductModal(product) {
       });
     });
     list.querySelectorAll('.rm-color').forEach(btn => {
-      btn.addEventListener('click', () => { p.colors.splice(Number(btn.dataset.idx), 1); drawColors(); });
+      btn.addEventListener('click', () => { p.colors.splice(Number(btn.dataset.idx), 1); drawColors(); drawVariantMatrix(); });
     });
     list.querySelectorAll('.up-img').forEach(fileInp => {
       fileInp.addEventListener('change', async () => {
-        if (!fileInp.files[0]) return;
-        const fd = new FormData();
-        fd.append('image', fileInp.files[0]);
-        const r = await fetch('/api/admin/upload', { method: 'POST', body: fd });
-        const d = await r.json();
-        if (d.url) {
-          p.colors[Number(fileInp.dataset.idx)].image = d.url;
+        const file = fileInp.files[0];
+        if (!file) return;
+        const idx = Number(fileInp.dataset.idx);
+        setUploadMsg('⏳ جاري رفع الصورة...', false);
+        try {
+          const url = await compressAndUploadImage(file);
+          p.colors[idx].image = url;
+          setUploadMsg('✅ تم رفع الصورة بنجاح (محفوظة دائماً في قاعدة البيانات)', false);
           drawColors();
+        } catch (err) {
+          setUploadMsg(`❌ ${err.message}`, true);
         }
       });
     });
   }
+
+  bg.querySelector('#multiUploadInput').addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setUploadMsg(`⏳ جاري رفع ${files.length} صور...`, false);
+    let ok = 0;
+    for (let i = 0; i < files.length; i++) {
+      try {
+        const url = await compressAndUploadImage(files[i]);
+        const emptySlot = p.colors.find(c => !c.image);
+        if (emptySlot) {
+          emptySlot.image = url;
+        } else {
+          p.colors.push({ name: `لون ${p.colors.length + 1}`, hex: '#5b1e4d', image: url, inStock: true });
+        }
+        ok++;
+        drawColors();
+        drawVariantMatrix();
+      } catch (err) {
+        setUploadMsg(`❌ فشل رفع ${files[i].name}: ${err.message}`, true);
+      }
+    }
+    e.target.value = '';
+    if (ok) setUploadMsg(`✅ تم رفع ${ok} من ${files.length} صور بنجاح — عدّل أسماء الألوان واضغط حفظ المنتج!`, false);
+  });
 
   function drawVariantMatrix() {
     const wrap = bg.querySelector('#variantMatrixWrap');
