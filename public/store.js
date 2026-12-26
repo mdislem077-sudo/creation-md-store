@@ -221,7 +221,8 @@ function renderProduct(id) {
     `<option value="${w.code}">${String(w.code).padStart(2, '0')} - ${w.name}</option>`
   ).join('');
 
-  const relatedProducts = (STORE_DATA.products || []).filter(p => String(p.id) !== String(product.id));
+  const isNejma = String(product.id) === '1798040834199' || (product.name || '').includes('نجمة');
+  const relatedProducts = isNejma ? [] : (STORE_DATA.products || []).filter(p => String(p.id) !== String(product.id));
   const relatedHtml = relatedProducts.length ? `
     <section class="related-section">
       <h2 class="related-title">قد يعجبك أيضاً</h2>
