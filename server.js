@@ -459,7 +459,8 @@ app.post('/api/orders', (req, res) => {
   const type = deliveryType === 'office' ? 'office' : 'home';
   const shippingFee = type === 'office' ? Number(wilaya.officePrice) : Number(wilaya.homePrice);
   const unitPrice = Number(product.price);
-  const totalPrice = unitPrice * qty + shippingFee;
+  const bundleDiscount = qty >= 2 ? 500 * Math.floor(qty / 2) : 0;
+  const totalPrice = Math.max(0, unitPrice * qty - bundleDiscount) + shippingFee;
 
   const nextNum = (store.lastOrderNumber || 1000) + 1;
   store.lastOrderNumber = nextNum;
@@ -471,6 +472,7 @@ app.post('/api/orders', (req, res) => {
     productId: product.id,
     productName: product.name,
     unitPrice,
+    bundleDiscount,
     color: color || (product.colors[0]?.name || ''),
     size: size || (product.sizes[0] || ''),
     quantity: qty,
@@ -1004,7 +1006,8 @@ app.post('/api/admin/abandoned/:id/convert', requireAdmin, (req, res) => {
   const type = b.deliveryType === 'office' ? 'office' : 'home';
   const shippingFee = type === 'office' ? Number(wilaya.officePrice) : Number(wilaya.homePrice);
   const unitPrice = Number(product.price);
-  const totalPrice = unitPrice * qty + shippingFee;
+  const bundleDiscount = qty >= 2 ? 500 * Math.floor(qty / 2) : 0;
+  const totalPrice = Math.max(0, unitPrice * qty - bundleDiscount) + shippingFee;
 
   const nextNum = (store.lastOrderNumber || 1000) + 1;
   store.lastOrderNumber = nextNum;
@@ -1016,6 +1019,7 @@ app.post('/api/admin/abandoned/:id/convert', requireAdmin, (req, res) => {
     productId: product.id,
     productName: product.name,
     unitPrice,
+    bundleDiscount,
     color: String(b.color ?? abn.color ?? (product.colors[0]?.name || '')).trim(),
     size: String(b.size ?? abn.size ?? (product.sizes[0] || '')).trim(),
     quantity: qty,
