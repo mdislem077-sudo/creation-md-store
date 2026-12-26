@@ -292,6 +292,7 @@ function renderDashboard() {
 
 let FIN_FROM = '2026-12-15';
 let FIN_TO = new Date().toISOString().slice(0, 10);
+let FIN_DATE_MODE = 'delivered'; // 'delivered' (default) or 'created'
 
 function renderFinanceTab() {
   const fin = ADMIN_DATA.finance || { usdToDzdRate: 300, returnFeeDzd: 0, metaAdAccountIds: '1158519440343721,598301992643415', productCosts: {}, dailyAdSpend: {}, externalOrders: [] };
@@ -304,6 +305,13 @@ function renderFinanceTab() {
   const costs = fin.productCosts || {};
   const spendMap = fin.dailyAdSpend || {};
 
+  const getOrderDate = (o) => {
+    if (FIN_DATE_MODE === 'delivered' && o.status === 'delivered') {
+      return (o.ecotrackDeliveredAt || o.deliveredAt || o.createdAt || '').slice(0, 10);
+    }
+    return (o.createdAt || '').slice(0, 10);
+  };
+
   const inRange = (dt) => {
     if (!dt) return false;
     if (FIN_FROM && dt < FIN_FROM) return false;
@@ -312,8 +320,8 @@ function renderFinanceTab() {
   };
 
   // Strictly real orders & spend inside selected [FIN_FROM .. FIN_TO]
-  const orders = allOrders.filter(o => inRange((o.createdAt || '').slice(0, 10)));
-  const extFiltered = extOrders.filter(o => inRange((o.createdAt || '').slice(0, 10)));
+  const orders = allOrders.filter(o => inRange(getOrderDate(o)));
+  const extFiltered = extOrders.filter(o => inRange(getOrderDate(o)));
   const spendDates = Object.keys(spendMap).filter(inRange).sort().reverse();
 
   const fmtDzd = (n) => `<span dir="ltr" style="unicode-bidi:isolate;">${Math.round(Number(n || 0)).toLocaleString('fr-FR')}</span> دج`;
@@ -341,13 +349,13 @@ function renderFinanceTab() {
 
   const allDatesSet = new Set(spendDates);
   orders.forEach(o => {
-    const dt = (o.createdAt || '').slice(0, 10);
+    const dt = getOrderDate(o);
     if (dt) allDatesSet.add(dt);
   });
   const allDates = Array.from(allDatesSet).sort().reverse();
 
   const dailyRowsHtml = allDates.map(dt => {
-    const dayAll = orders.filter(o => (o.createdAt || '').slice(0, 10) === dt);
+    const dayAll = orders.filter(o => getOrderDate(o) === dt);
     const dayDel = dayAll.filter(o => o.status === 'delivered');
     const dayRet = dayAll.filter(o => o.ecotrackReturned || o.status === 'cancelled');
     const dayAct = dayAll.filter(o => o.status === 'shipped' || o.status === 'confirmed' || o.status === 'pending');
@@ -393,7 +401,11 @@ function renderFinanceTab() {
         <label style="font-size:12px;display:flex;align-items:center;gap:4px;">إلى <input type="date" id="finToInp" value="${FIN_TO}" style="width:auto;padding:5px 8px;" /></label>
         <button class="btn btn-primary" id="applyFinRangeBtn" style="padding:6px 12px;">تطبيق</button>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <select id="finDateModeSel" style="width:auto;padding:5px 8px;font-weight:700;">
+          <option value="delivered" ${FIN_DATE_MODE === 'delivered' ? 'selected' : ''}>حسب تاريخ التسليم</option>
+          <option value="created" ${FIN_DATE_MODE === 'created' ? 'selected' : ''}>حسب تاريخ الطلب</option>
+        </select>
         <button class="btn btn-outline fin-preset" data-preset="today" style="padding:5px 10px;font-size:12px;">اليوم</button>
         <button class="btn btn-outline fin-preset" data-preset="7d" style="padding:5px 10px;font-size:12px;">آخر 7 أيام</button>
         <button class="btn btn-outline fin-preset" data-preset="dec15" style="padding:5px 10px;font-size:12px;">من 15 ديسمبر</button>
@@ -528,6 +540,11 @@ function renderFinanceTab() {
   document.getElementById('applyFinRangeBtn').addEventListener('click', () => {
     FIN_FROM = document.getElementById('finFromInp').value;
     FIN_TO = document.getElementById('finToInp').value;
+    renderFinanceTab();
+  });
+
+  document.getElementById('finDateModeSel').addEventListener('change', (e) => {
+    FIN_DATE_MODE = e.target.value;
     renderFinanceTab();
   });
 
