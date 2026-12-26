@@ -179,6 +179,52 @@ function sendTelegramNotification(store, text) {
     .catch(() => false);
 }
 
+function getWhatsAppCloudConfig(store) {
+  const token = (process.env.WHATSAPP_TOKEN || store.settings?.whatsappToken || '').trim();
+  const phoneId = (process.env.WHATSAPP_PHONE_ID || store.settings?.whatsappPhoneId || '').trim();
+  return { token, phoneId };
+}
+
+function resolveColorImageUrl(store, productId, colorName, origin) {
+  const base = (origin || process.env.PUBLIC_STORE_URL || 'https://creation-md-store.onrender.com').replace(/\/+$/, '');
+  const prod = store.products.find(p => String(p.id) === String(productId));
+  if (!prod) return '';
+  const col = (prod.colors || []).find(c => c.name === colorName) || (prod.colors || [])[0];
+  if (!col || !col.image) return '';
+  return col.image.startsWith('http') ? col.image : `${base}${col.image.startsWith('/') ? '' : '/'}${col.image}`;
+}
+
+function normalizeDzWhatsApp(phone) {
+  const p = String(phone || '').replace(/\D+/g, '');
+  if (/^0[567]\d{8}$/.test(p)) return '213' + p.slice(1);
+  if (/^213[567]\d{8}$/.test(p)) return p;
+  return '';
+}
+
+function sendWhatsAppCloudImage(store, rawPhone, imageUrl, caption) {
+  const { token, phoneId } = getWhatsAppCloudConfig(store);
+  const to = normalizeDzWhatsApp(rawPhone);
+  if (!token || !phoneId || !to) return Promise.resolve(false);
+  const payload = imageUrl
+    ? { messaging_product: 'whatsapp', to, type: 'image', image: { link: imageUrl, caption } }
+    : { messaging_product: 'whatsapp', to, type: 'text', text: { body: caption } };
+  return fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+    .then(r => {
+      if (!r.ok) r.text().then(t => console.error('WhatsApp Cloud API error:', t)).catch(() => {});
+      return r.ok;
+    })
+    .catch(err => {
+      console.error('WhatsApp Cloud API fetch error:', err.message);
+      return false;
+    });
+}
+
+const pendingAbandonedWaTimers = new Map();
+
 function readStore() {
   if (!fs.existsSync(DATA_FILE)) {
     const { getInitialData } = require('./data/seed');
@@ -412,6 +458,19 @@ app.post('/api/abandoned', (req, res) => {
         store,
         `🛒 سلة متروكة جديدة!\n👤 الاسم: ${entry.customerName || '—'}\n📞 الهاتف: ${cleanPhone}\n👗 الموديل: ${entry.productName} (${entry.color} / ${entry.size})\n📍 الولاية: ${entry.wilayaName || '—'} ${entry.commune || ''}`
       );
+      if (/^0[567]\d{8}$/.test(cleanPhone) && !pendingAbandonedWaTimers.has(cleanPhone)) {
+        const origin = req.headers.origin || '';
+        const t = setTimeout(() => {
+          pendingAbandonedWaTimers.delete(cleanPhone);
+          const fresh = readStore();
+          const alreadyOrdered = fresh.orders.some(o => o.phone === cleanPhone && Date.now() - new Date(o.createdAt).getTime() < 2 * 3600 * 1000);
+          if (alreadyOrdered) return;
+          const imgUrl = resolveColorImageUrl(fresh, entry.productId, entry.color, origin);
+          const caption = `السلام عليكم ${entry.customerName || ''} 🌸\nلاحظنا أنك ما كملتيش طلبك من متجر création md:\n👗 ${entry.productName}\n🎨 اللون: ${entry.color || '—'} | المقاس: ${entry.size || '—'}\n🎁 كاين عرض خاص: قطعتين بتخفيض 500 دج!\nردي علينا هنا نأكدولك الطلبية بالضمان (تفتحي قبل الدفع 🛡️)`;
+          sendWhatsAppCloudImage(fresh, cleanPhone, imgUrl, caption);
+        }, 15 * 60 * 1000);
+        pendingAbandonedWaTimers.set(cleanPhone, t);
+      }
     }
   }
   writeStore(store);
@@ -490,12 +549,20 @@ app.post('/api/orders', (req, res) => {
 
   store.orders.unshift(order);
   store.abandonedCarts = store.abandonedCarts.filter(a => a.phone !== cleanPhone);
+  if (pendingAbandonedWaTimers.has(cleanPhone)) {
+    clearTimeout(pendingAbandonedWaTimers.get(cleanPhone));
+    pendingAbandonedWaTimers.delete(cleanPhone);
+  }
   writeStore(store);
 
   sendTelegramNotification(
     store,
     `🎉 طلبية جديدة (${order.id})!\n👤 الزبون: ${order.customerName}\n📞 الهاتف: ${order.phone}\n📍 الولاية: ${order.wilayaName} - ${order.commune}\n🚚 التوصيل: ${order.deliveryType === 'office' ? 'للمكتب' : 'للمنزل'}\n👗 المنتج: ${order.productName} (${order.color} / ${order.size}) × ${order.quantity}\n💰 المجموع: ${order.totalPrice} دج`
   );
+
+  const orderImgUrl = resolveColorImageUrl(store, order.productId, order.color, req.headers.origin || '');
+  const orderWaText = `السلام عليكم ${order.customerName} 🌸\nوصلتنا طلبيتك من متجر création md (${order.id}):\n👗 ${order.productName}\n🎨 اللون: ${order.color} | المقاس: ${order.size} × ${order.quantity}\n📍 الولاية: ${order.wilayaName} - ${order.commune}\n💰 المجموع مع التوصيل: ${order.totalPrice} دج\n🛡️ البيع بالضمان: تفتحي الطرد وتتاكدي من الجودة قبل ما تخلصي!\nردي بـ «نعم» لتأكيد الشحن اليوم ✅`;
+  sendWhatsAppCloudImage(store, order.phone, orderImgUrl, orderWaText);
 
   sendCapiEvent(store, {
     eventName: 'Purchase',
