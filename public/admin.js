@@ -265,6 +265,7 @@ function renderDashboard() {
 
     <div class="tabs">
       <button class="tab-btn ${ACTIVE_TAB === 'orders' ? 'active' : ''}" data-tab="orders">📦 الطلبيات (${orders.length})</button>
+      <button class="tab-btn ${ACTIVE_TAB === 'finance' ? 'active' : ''}" data-tab="finance">💰 الأرباح والحسابات</button>
       <button class="tab-btn ${ACTIVE_TAB === 'abandoned' ? 'active' : ''}" data-tab="abandoned">🛒 السلات المتروكة (${abandonedCarts.length})</button>
       <button class="tab-btn ${ACTIVE_TAB === 'products' ? 'active' : ''}" data-tab="products">👗 المنتجات (${ADMIN_DATA.products.length})</button>
       <button class="tab-btn ${ACTIVE_TAB === 'wilayas' ? 'active' : ''}" data-tab="wilayas">🚚 أسعار التوصيل (58 ولاية)</button>
@@ -282,10 +283,266 @@ function renderDashboard() {
   });
 
   if (ACTIVE_TAB === 'orders') renderOrdersTab();
+  if (ACTIVE_TAB === 'finance') renderFinanceTab();
   if (ACTIVE_TAB === 'abandoned') renderAbandonedTab();
   if (ACTIVE_TAB === 'products') renderProductsTab();
   if (ACTIVE_TAB === 'wilayas') renderWilayasTab();
   if (ACTIVE_TAB === 'settings') renderSettingsTab();
+}
+
+function renderFinanceTab() {
+  const fin = ADMIN_DATA.finance || { usdToDzdRate: 300, returnFeeDzd: 0, metaAdAccountIds: '1158519440343721,598301992643415', productCosts: {}, dailyAdSpend: {} };
+  const orders = ADMIN_DATA.orders || [];
+  const products = ADMIN_DATA.products || [];
+  const usdRate = Number(fin.usdToDzdRate) || 300;
+  const retFee = Number(fin.returnFeeDzd) || 0;
+  const costs = fin.productCosts || {};
+  const spendMap = fin.dailyAdSpend || {};
+
+  const deliveredOrders = orders.filter(o => o.status === 'delivered');
+  const returnedOrders = orders.filter(o => o.ecotrackReturned || o.status === 'cancelled');
+  const activeOrders = orders.filter(o => o.status === 'shipped' || o.status === 'confirmed' || o.status === 'pending');
+
+  const grossCollected = deliveredOrders.reduce((s, o) => s + Number(o.totalPrice || 0), 0);
+  const courierShipping = deliveredOrders.reduce((s, o) => s + Number(o.shippingFee || 0), 0);
+  const netRevenueAfterShipping = Math.max(0, grossCollected - courierShipping);
+  const totalCogs = deliveredOrders.reduce((s, o) => s + (Number(costs[o.productId] || 0) * (Number(o.quantity) || 1)), 0);
+  const totalReturnFee = returnedOrders.length * retFee;
+
+  const spendDates = Object.keys(spendMap).sort().reverse();
+  const totalAdUsd = spendDates.reduce((s, dt) => s + Number(spendMap[dt]?.usd || 0), 0);
+  const totalAdDzd = Math.round(totalAdUsd * usdRate);
+
+  const netProfit = netRevenueAfterShipping - totalCogs - totalAdDzd - totalReturnFee;
+  const decided = deliveredOrders.length + returnedOrders.length;
+  const deliveryRate = decided ? Math.round((deliveredOrders.length / decided) * 100) : 0;
+  const cpaDeliveredUsd = deliveredOrders.length ? (totalAdUsd / deliveredOrders.length).toFixed(2) : '—';
+
+  // Daily P&L map
+  const allDatesSet = new Set(spendDates);
+  deliveredOrders.forEach(o => {
+    const dt = (o.deliveredAt || o.createdAt || '').slice(0, 10);
+    if (dt) allDatesSet.add(dt);
+  });
+  const allDates = Array.from(allDatesSet).sort().reverse();
+
+  const dailyRowsHtml = allDates.map(dt => {
+    const dayDel = deliveredOrders.filter(o => (o.deliveredAt || o.createdAt || '').slice(0, 10) === dt);
+    const dayNetRev = dayDel.reduce((s, o) => s + Math.max(0, Number(o.totalPrice || 0) - Number(o.shippingFee || 0)), 0);
+    const dayCogs = dayDel.reduce((s, o) => s + (Number(costs[o.productId] || 0) * (Number(o.quantity) || 1)), 0);
+    const sp = spendMap[dt];
+    const dayUsd = Number(sp?.usd || 0);
+    const dayDzd = Math.round(dayUsd * usdRate);
+    const dayProfit = dayNetRev - dayCogs - dayDzd;
+    const accDetails = sp?.accounts && Object.keys(sp.accounts).length
+      ? Object.entries(sp.accounts).map(([id, v]) => `${id.slice(-4)}: $${v}`).join(' | ')
+      : (sp?.note || (sp?.source === 'manual' ? 'يدوي' : ''));
+    return `
+      <tr>
+        <td><strong>${dt}</strong></td>
+        <td>${dayDel.length}</td>
+        <td>${dayNetRev.toLocaleString('fr-FR')} دج</td>
+        <td>${dayCogs.toLocaleString('fr-FR')} دج</td>
+        <td>$${dayUsd.toFixed(2)} <span style="font-size:11px;color:var(--muted);">(${dayDzd.toLocaleString('fr-FR')} دج)</span>${accDetails ? `<br><span style="font-size:10px;color:var(--muted);">${accDetails}</span>` : ''}</td>
+        <td style="font-weight:800;color:${dayProfit >= 0 ? '#15803d' : '#b91c1c'};">${dayProfit >= 0 ? '+' : ''}${dayProfit.toLocaleString('fr-FR')} دج</td>
+        <td>${sp ? `<button class="btn btn-danger del-spend" data-date="${dt}" style="padding:4px 8px;font-size:11px;">حذف</button>` : '—'}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const el = document.getElementById('tabContent');
+  el.innerHTML = `
+    <div class="toolbar">
+      <div>
+        <h3>💰 الأرباح والحسابات الحقيقية</h3>
+        <span style="font-size:12px;color:var(--muted);">الدولار: <strong>${usdRate} دج</strong> | الرتور: <strong>${retFee === 0 ? 'باطل (0 دج)' : retFee + ' دج'}</strong> | التوصيل يخصم لشركة التوصيل عند التسليم</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="syncEcoStatusBtn" style="background:#0f766e;">🔄 تحديث الحالات من Ecotrack</button>
+        <button class="btn btn-primary" id="syncMetaSpendBtn">📡 جلب مصروف الإعلانات (Meta)</button>
+      </div>
+    </div>
+    <div id="finSyncMsg" style="font-size:13px;font-weight:700;margin-bottom:12px;"></div>
+
+    <div class="stats-grid" style="margin-bottom:16px;">
+      <div class="stat-card" style="background:${netProfit >= 0 ? '#f0fdf4' : '#fef2f2'};border-color:${netProfit >= 0 ? '#bbf7d0' : '#fecaca'};">
+        <span>صافي الربح الحقيقي</span>
+        <strong style="color:${netProfit >= 0 ? '#15803d' : '#b91c1c'};">${netProfit >= 0 ? '+' : ''}${netProfit.toLocaleString('fr-FR')} دج</strong>
+      </div>
+      <div class="stat-card"><span>المستلمة (تم التسليم)</span><strong>${deliveredOrders.length} <span style="font-size:13px;color:var(--muted);">(${deliveryRate}%)</span></strong></div>
+      <div class="stat-card"><span>قيد الانتظار / التوصيل</span><strong>${activeOrders.length}</strong></div>
+      <div class="stat-card"><span>الرتور / الملغاة (0 دج)</span><strong>${returnedOrders.length}</strong></div>
+      <div class="stat-card"><span>صافي المبيعات (بعد التوصيل)</span><strong>${netRevenueAfterShipping.toLocaleString('fr-FR')} دج</strong><span style="font-size:11px;color:var(--muted);">توصيل الشركة: ${courierShipping.toLocaleString('fr-FR')} دج</span></div>
+      <div class="stat-card"><span>مصروف الإعلانات (الحسابين)</span><strong>$${totalAdUsd.toFixed(2)}</strong><span style="font-size:11px;color:var(--muted);">${totalAdDzd.toLocaleString('fr-FR')} دج | CPA مستلم: $${cpaDeliveredUsd}</span></div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:18px;">
+      <div style="background:#faf7f4;border:1px solid var(--border);border-radius:12px;padding:14px;">
+        <h4 style="margin-bottom:10px;">➕ تسجيل / تعديل مصروف الإعلانات اليومي يدوياً</h4>
+        <div class="grid-2" style="margin-bottom:8px;">
+          <div><label style="font-size:12px;font-weight:700;">التاريخ</label><input type="date" id="finSpendDate" value="${new Date().toISOString().slice(0, 10)}" /></div>
+          <div><label style="font-size:12px;font-weight:700;">المصروف بالدولار ($)</label><input type="number" step="0.01" min="0" id="finSpendUsd" placeholder="مثال: 6.50" /></div>
+        </div>
+        <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">ملاحظة (اختياري)</label><input id="finSpendNote" placeholder="مثال: creation md + oussama" /></div>
+        <button class="btn btn-primary" id="saveManualSpendBtn" style="width:100%;">حفظ مصروف اليوم</button>
+      </div>
+
+      <div style="background:#faf7f4;border:1px solid var(--border);border-radius:12px;padding:14px;">
+        <h4 style="margin-bottom:10px;">⚙️ إعدادات الحسابات و Meta Marketing API</h4>
+        <div class="grid-2" style="margin-bottom:8px;">
+          <div><label style="font-size:12px;font-weight:700;">سعر الدولار (دج)</label><input type="number" id="finUsdRate" value="${usdRate}" /></div>
+          <div><label style="font-size:12px;font-weight:700;">تكلفة الرتور (دج)</label><input type="number" id="finRetFee" value="${retFee}" /></div>
+        </div>
+        <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">أرقام الحسابين الإعلانيين (مفصولة بفاصلة)</label><input id="finAdAccounts" value="${fin.metaAdAccountIds || '1158519440343721,598301992643415'}" /></div>
+        <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">Meta Ads Token (${fin.metaAdsTokenConfigured ? '✅ مفعّل — اتركه فارغاً للإبقاء عليه' : 'غير مضاف — صلاحية ads_read'})</label><input type="password" id="finMetaToken" placeholder="EAA..." /></div>
+        <button class="btn btn-outline" id="saveFinSettingsBtn" style="width:100%;font-weight:800;">حفظ الإعدادات المالية</button>
+      </div>
+    </div>
+
+    <div style="background:#faf7f4;border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:18px;">
+      <h4 style="margin-bottom:10px;">👗 تكلفة شراء القطعة الواحدة (رأس مال الجبّة بالدينار)</h4>
+      <div class="grid-2" style="gap:8px;margin-bottom:10px;">
+        ${products.map(p => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;border:1px solid var(--border);border-radius:8px;padding:6px 10px;">
+            <span style="font-size:12px;font-weight:700;">${p.name}</span>
+            <input type="number" min="0" class="prod-cost-inp" data-id="${p.id}" value="${costs[p.id] ?? ''}" placeholder="دج" style="width:100px;" />
+          </div>
+        `).join('')}
+      </div>
+      <button class="btn btn-primary" id="saveProductCostsBtn">حفظ تكاليف المنتجات</button>
+    </div>
+
+    <h4 style="margin-bottom:8px;">📅 التفصيل اليومي للأرباح والمصاريف</h4>
+    ${allDates.length ? `
+      <table>
+        <thead>
+          <tr>
+            <th>التاريخ</th>
+            <th>المستلمة</th>
+            <th>صافي المبيعات</th>
+            <th>تكلفة السلعة</th>
+            <th>مصروف الإعلانات</th>
+            <th>صافي الربح</th>
+            <th>حذف</th>
+          </tr>
+        </thead>
+        <tbody>${dailyRowsHtml}</tbody>
+      </table>
+    ` : '<p style="text-align:center;padding:20px;color:var(--muted);">اضغط تحديث من Ecotrack أو سجّل مصروف اليوم لعرض التفصيل اليومي.</p>'}
+    <div style="font-size:11px;color:var(--muted);margin-top:8px;">
+      آخر مزامنة Ecotrack: ${fin.lastEcotrackSync ? new Date(fin.lastEcotrackSync).toLocaleString('fr-FR') : 'لم تتم بعد'} |
+      آخر مزامنة Meta Ads: ${fin.lastMetaSync ? new Date(fin.lastMetaSync).toLocaleString('fr-FR') : 'لم تتم بعد'}
+    </div>
+  `;
+
+  const msgEl = document.getElementById('finSyncMsg');
+  function showMsg(txt, isErr) {
+    msgEl.style.color = isErr ? '#b91c1c' : '#15803d';
+    msgEl.textContent = txt;
+  }
+
+  document.getElementById('syncEcoStatusBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('syncEcoStatusBtn');
+    btn.disabled = true;
+    showMsg('⏳ جاري تحديث حالات الطلبيات من Ecotrack...', false);
+    try {
+      const r = await fetch('/api/admin/ecotrack/sync', { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok) { showMsg(`❌ ${d.error || 'فشلت المزامنة'}`, true); btn.disabled = false; return; }
+      await initAdmin();
+      ACTIVE_TAB = 'finance';
+      renderDashboard();
+      const m = document.getElementById('finSyncMsg');
+      if (m) { m.style.color = '#15803d'; m.textContent = `✅ تمت مزامنة Ecotrack: تم فحص ${d.checked} طلبية، تحديث ${d.updated} (مستلمة: ${d.delivered} | رتور: ${d.returned})`; }
+    } catch {
+      showMsg('❌ تعذر الاتصال بالخادم', true);
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('syncMetaSpendBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('syncMetaSpendBtn');
+    btn.disabled = true;
+    showMsg('⏳ جاري جلب مصروف الإعلانات من الحسابين...', false);
+    try {
+      const r = await fetch('/api/admin/finance/sync-meta', { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok) { showMsg(`❌ ${d.error || 'فشلت المزامنة'}`, true); btn.disabled = false; return; }
+      await initAdmin();
+      ACTIVE_TAB = 'finance';
+      renderDashboard();
+      const m = document.getElementById('finSyncMsg');
+      const warn = d.errors?.length ? ` (تنبيه: ${d.errors.join(', ')})` : '';
+      if (m) { m.style.color = '#15803d'; m.textContent = `✅ تم جلب مصروف ${d.daysSynced} يوم من Meta Ads${warn}`; }
+    } catch {
+      showMsg('❌ تعذر الاتصال بالخادم', true);
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('saveManualSpendBtn').addEventListener('click', async () => {
+    const date = document.getElementById('finSpendDate').value;
+    const usd = Number(document.getElementById('finSpendUsd').value);
+    const note = document.getElementById('finSpendNote').value;
+    const r = await fetch('/api/admin/finance/ad-spend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date, usd, note })
+    });
+    const d = await r.json();
+    if (!r.ok) { showMsg(`❌ ${d.error || 'خطأ'}`, true); return; }
+    await initAdmin();
+    ACTIVE_TAB = 'finance';
+    renderDashboard();
+  });
+
+  document.querySelectorAll('.del-spend').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      await fetch(`/api/admin/finance/ad-spend/${btn.dataset.date}`, { method: 'DELETE' });
+      await initAdmin();
+      ACTIVE_TAB = 'finance';
+      renderDashboard();
+    });
+  });
+
+  document.getElementById('saveFinSettingsBtn').addEventListener('click', async () => {
+    const r = await fetch('/api/admin/finance/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        usdToDzdRate: Number(document.getElementById('finUsdRate').value),
+        returnFeeDzd: Number(document.getElementById('finRetFee').value),
+        metaAdAccountIds: document.getElementById('finAdAccounts').value,
+        metaAdsToken: document.getElementById('finMetaToken').value
+      })
+    });
+    if (r.ok) {
+      await initAdmin();
+      ACTIVE_TAB = 'finance';
+      renderDashboard();
+      const m = document.getElementById('finSyncMsg');
+      if (m) { m.style.color = '#15803d'; m.textContent = '✅ تم حفظ الإعدادات المالية بنجاح'; }
+    }
+  });
+
+  document.getElementById('saveProductCostsBtn').addEventListener('click', async () => {
+    const productCosts = {};
+    document.querySelectorAll('.prod-cost-inp').forEach(inp => {
+      if (inp.value !== '') productCosts[inp.dataset.id] = Number(inp.value);
+    });
+    const r = await fetch('/api/admin/finance/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productCosts })
+    });
+    if (r.ok) {
+      await initAdmin();
+      ACTIVE_TAB = 'finance';
+      renderDashboard();
+      const m = document.getElementById('finSyncMsg');
+      if (m) { m.style.color = '#15803d'; m.textContent = '✅ تم حفظ تكاليف المنتجات وتحديث صافي الربح!'; }
+    }
+  });
 }
 
 function renderOrdersTab() {
