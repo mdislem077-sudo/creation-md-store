@@ -672,6 +672,55 @@ function renderFinanceTab() {
   });
 }
 
+function getSelectedColorImageUrl(productId, productName, colorName) {
+  const products = ADMIN_DATA?.products || [];
+  const prod = products.find(p => String(p.id) === String(productId)) || products.find(p => p.name === productName);
+  if (!prod) return '';
+  const col = (prod.colors || []).find(c => c.name === colorName) || (prod.colors || [])[0];
+  if (!col || !col.image) return '';
+  return col.image.startsWith('http') ? col.image : `${window.location.origin}${col.image.startsWith('/') ? '' : '/'}${col.image}`;
+}
+
+function buildDzWaPhone(phone) {
+  const p = String(phone || '').replace(/\D+/g, '');
+  if (p.startsWith('0')) return '213' + p.slice(1);
+  return p;
+}
+
+function buildOrderWaLink(o) {
+  const wa = buildDzWaPhone(o.phone);
+  if (!wa) return '';
+  const imgUrl = getSelectedColorImageUrl(o.productId, o.productName, o.color);
+  const lines = [
+    `السلام عليكم ${o.customerName || ''} 🌸`,
+    `وصلتنا طلبيتك من متجر création md (${o.id}):`,
+    `👗 ${o.productName}`,
+    `🎨 اللون: ${o.color || '—'} | المقاس: ${o.size || '—'} × ${o.quantity || 1}`,
+    `📍 ${o.wilayaName || ''}${o.commune ? ' - ' + o.commune : ''} (${o.deliveryType === 'office' ? 'للمكتب' : 'للمنزل'})`,
+    `💰 المجموع مع التوصيل: ${o.totalPrice} دج`,
+    `🛡️ البيع بالضمان: تفتحي الطرد وتتاكدي من الجودة قبل ما تخلصي!`,
+    imgUrl ? `📸 صورة الموديل: ${imgUrl}` : '',
+    `ردي بـ «نعم» لتأكيد الشحن اليوم ✅`
+  ].filter(Boolean);
+  return `https://wa.me/${wa}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
+function buildAbandonedWaLink(a) {
+  const wa = buildDzWaPhone(a.phone);
+  if (!wa) return '';
+  const imgUrl = getSelectedColorImageUrl(a.productId, a.productName, a.color);
+  const lines = [
+    `السلام عليكم ${a.customerName || ''} 🌸`,
+    `لاحظنا أنك ما كملتيش طلبك من متجر création md:`,
+    `👗 ${a.productName || ''}`,
+    `🎨 اللون: ${a.color || '—'} | المقاس: ${a.size || '—'}`,
+    imgUrl ? `📸 صورة الموديل: ${imgUrl}` : '',
+    `🎁 كاين عرض خاص: قطعتين بتخفيض 500 دج!`,
+    `تحبي نأكدوهالك هنا بالضمان (تفتحي قبل الدفع 🛡️)؟`
+  ].filter(Boolean);
+  return `https://wa.me/${wa}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
 function renderOrdersTab() {
   const el = document.getElementById('tabContent');
   el.innerHTML = `
@@ -720,7 +769,7 @@ function renderOrdersTab() {
           ${list.map(o => `
             <tr>
               <td><strong>${o.id}</strong><br><span style="font-size:11px;color:var(--muted);">${new Date(o.createdAt).toLocaleString('fr-FR')}</span></td>
-              <td><strong>${o.customerName}</strong><br><a href="tel:${o.phone}" style="color:var(--primary);font-weight:700;">${o.phone}</a></td>
+              <td><strong>${o.customerName}</strong><br><a href="tel:${o.phone}" style="color:var(--primary);font-weight:700;">${o.phone}</a><br><a href="${buildOrderWaLink(o)}" target="_blank" style="color:#15803d;font-size:11px;font-weight:800;">💬 واتساب + صورة</a></td>
               <td>${o.wilayaName}${o.commune ? ' - ' + o.commune : ''}<br><span style="font-size:11px;color:var(--muted);">${o.deliveryType === 'office' ? '🏢 للمكتب' : '🏠 للمنزل'} (${o.shippingFee} دج)</span></td>
               <td>${o.productName}<br><span style="font-size:11px;color:var(--muted);">${o.color} | ${o.size} | الكمية: ${o.quantity}</span></td>
               <td><strong>${o.totalPrice} دج</strong></td>
@@ -995,7 +1044,7 @@ function renderAbandonedTab() {
               <td><strong>${a.customerName || '—'}</strong></td>
               <td>
                 ${a.phone ? `<a href="tel:${a.phone}" style="color:var(--primary);font-weight:700;">📞 ${a.phone}</a>` : '—'}
-                ${wa ? `<br><a href="https://wa.me/${wa}" target="_blank" style="color:#15803d;font-size:11px;font-weight:700;">💬 واتساب</a>` : ''}
+                ${wa ? `<br><a href="${buildAbandonedWaLink(a)}" target="_blank" style="color:#15803d;font-size:11px;font-weight:800;">💬 واتساب + صورة</a>` : ''}
               </td>
               <td>${a.productName}<br><span style="font-size:11px;color:var(--muted);">${a.color} | ${a.size}</span></td>
               <td>${a.wilayaName || '—'}${a.commune ? ' - ' + a.commune : ''}</td>
