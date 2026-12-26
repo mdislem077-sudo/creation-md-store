@@ -395,8 +395,19 @@ function renderProduct(id) {
             </div>
 
             <div class="field">
-              <label>الكمية</label>
-              <div class="qty-wrap">
+              <label>🎁 اختاري العرض:</label>
+              <div class="bundle-grid" id="bundleOffers">
+                <button type="button" class="bundle-card active" data-qty="1">
+                  <div class="bundle-title">قطعة واحدة</div>
+                  <div class="bundle-price">${product.price} دج</div>
+                </button>
+                <button type="button" class="bundle-card bundle-hot" data-qty="2">
+                  <span class="bundle-badge">الأكثر طلباً 🔥</span>
+                  <div class="bundle-title">قطعتين (تخفيض 500 دج)</div>
+                  <div class="bundle-price"><strong>${product.price * 2 - 500} دج</strong> <span class="bundle-old">${product.price * 2} دج</span></div>
+                </button>
+              </div>
+              <div class="qty-wrap" style="margin-top:8px;">
                 <button type="button" id="qtyMinus">-</button>
                 <span id="qtyValue">1</span>
                 <button type="button" id="qtyPlus">+</button>
@@ -407,6 +418,7 @@ function renderProduct(id) {
 
             <div class="summary-box">
               <div class="summary-line"><span>سعر المنتج (<span id="sumQty">1</span>):</span><strong id="sumProduct">${product.price} دج</strong></div>
+              <div class="summary-line" id="sumDiscountRow" style="display:none;color:#15803d;font-weight:800;"><span>🎁 تخفيض عرض القطعتين:</span><strong id="sumDiscount">-500 دج</strong></div>
               <div class="summary-line"><span>سعر التوصيل:</span><strong id="sumShipping">اختر الولاية</strong></div>
               <div class="summary-line summary-total"><span>المجموع الكلي:</span><span id="sumTotal">${product.price} دج</span></div>
             </div>
@@ -591,13 +603,38 @@ function renderProduct(id) {
     document.getElementById(fid).addEventListener('change', captureAbandoned);
   });
 
+  document.querySelectorAll('#bundleOffers .bundle-card').forEach(card => {
+    card.addEventListener('click', () => {
+      qty = Number(card.dataset.qty) || 1;
+      updateSummary();
+    });
+  });
+
   function updateSummary() {
     const wCode = Number(document.getElementById('wilayaSelect').value);
     const w = STORE_DATA.wilayas.find(x => x.code === wCode);
     const prodSub = product.price * qty;
+    const bundleDisc = qty >= 2 ? 500 * Math.floor(qty / 2) : 0;
+    const afterDisc = Math.max(0, prodSub - bundleDisc);
     document.getElementById('qtyValue').textContent = qty;
     document.getElementById('sumQty').textContent = qty;
     document.getElementById('sumProduct').textContent = `${prodSub} دج`;
+
+    document.querySelectorAll('#bundleOffers .bundle-card').forEach(c => {
+      const cq = Number(c.dataset.qty);
+      c.classList.toggle('active', (cq === 1 && qty === 1) || (cq === 2 && qty >= 2));
+    });
+
+    const discRow = document.getElementById('sumDiscountRow');
+    const discEl = document.getElementById('sumDiscount');
+    if (discRow && discEl) {
+      if (bundleDisc > 0) {
+        discRow.style.display = 'flex';
+        discEl.textContent = `-${bundleDisc} دج`;
+      } else {
+        discRow.style.display = 'none';
+      }
+    }
 
     const stickyTotalEl = document.getElementById('stickyTotalPrice');
     if (w) {
@@ -605,14 +642,14 @@ function renderProduct(id) {
       document.getElementById('officeFeeLabel').textContent = `${w.officePrice} دج`;
       const ship = deliveryType === 'office' ? w.officePrice : w.homePrice;
       document.getElementById('sumShipping').textContent = `${ship} دج`;
-      document.getElementById('sumTotal').textContent = `${prodSub + ship} دج`;
-      if (stickyTotalEl) stickyTotalEl.textContent = `${prodSub + ship} دج`;
+      document.getElementById('sumTotal').textContent = `${afterDisc + ship} دج`;
+      if (stickyTotalEl) stickyTotalEl.textContent = `${afterDisc + ship} دج`;
     } else {
       document.getElementById('homeFeeLabel').textContent = '-- دج';
       document.getElementById('officeFeeLabel').textContent = '-- دج';
       document.getElementById('sumShipping').textContent = 'اختر الولاية';
-      document.getElementById('sumTotal').textContent = `${prodSub} دج`;
-      if (stickyTotalEl) stickyTotalEl.textContent = `${prodSub} دج`;
+      document.getElementById('sumTotal').textContent = `${afterDisc} دج`;
+      if (stickyTotalEl) stickyTotalEl.textContent = `${afterDisc} دج`;
     }
   }
 

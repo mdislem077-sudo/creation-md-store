@@ -882,3 +882,67 @@ a { color: inherit; text-decoration: none; }
 .related-price .price-old {
   font-size: 12px;
 }
+
+/* 2-Piece Bundle Offer Cards */
+.bundle-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 8px;
+}
+
+.bundle-card {
+  position: relative;
+  border: 2px solid var(--border);
+  background: #fff;
+  border-radius: 12px;
+  padding: 12px 10px 10px;
+  text-align: center;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.bundle-card.active {
+  border-color: var(--primary);
+  background: #f8eff6;
+}
+
+.bundle-card.bundle-hot.active {
+  border-color: #d97706;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+}
+
+.bundle-badge {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #dc2626;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.bundle-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 3px;
+}
+
+.bundle-price {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.bundle-old {
+  font-size: 11px;
+  color: var(--muted);
+  text-decoration: line-through;
+  font-weight: 600;
+  margin-right: 3px;
+}
