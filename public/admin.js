@@ -291,13 +291,19 @@ function renderDashboard() {
 }
 
 function renderFinanceTab() {
-  const fin = ADMIN_DATA.finance || { usdToDzdRate: 300, returnFeeDzd: 0, metaAdAccountIds: '1158519440343721,598301992643415', productCosts: {}, dailyAdSpend: {} };
-  const orders = ADMIN_DATA.orders || [];
+  const fin = ADMIN_DATA.finance || { usdToDzdRate: 300, returnFeeDzd: 0, metaAdAccountIds: '1158519440343721,598301992643415', productCosts: {}, dailyAdSpend: {}, externalOrders: [] };
+  const storeOrders = ADMIN_DATA.orders || [];
+  const extOrders = Array.isArray(fin.externalOrders) ? fin.externalOrders : [];
+  const orders = [...storeOrders, ...extOrders];
   const products = ADMIN_DATA.products || [];
   const usdRate = Number(fin.usdToDzdRate) || 300;
   const retFee = Number(fin.returnFeeDzd) || 0;
   const costs = fin.productCosts || {};
   const spendMap = fin.dailyAdSpend || {};
+
+  const fmtDzd = (n) => `<span dir="ltr" style="unicode-bidi:isolate;">${Number(n || 0).toLocaleString('fr-FR')}</span> دج`;
+  const fmtSignedDzd = (n) => `<span dir="ltr" style="unicode-bidi:isolate;">${n >= 0 ? '+' : '-'}${Math.abs(Math.round(n)).toLocaleString('fr-FR')}</span> دج`;
+  const fmtUsd = (n) => `<span dir="ltr" style="unicode-bidi:isolate;">$${Number(n || 0).toFixed(2)}</span>`;
 
   const deliveredOrders = orders.filter(o => o.status === 'delivered');
   const returnedOrders = orders.filter(o => o.ecotrackReturned || o.status === 'cancelled');
@@ -307,27 +313,42 @@ function renderFinanceTab() {
   const courierShipping = deliveredOrders.reduce((s, o) => s + Number(o.shippingFee || 0), 0);
   const netRevenueAfterShipping = Math.max(0, grossCollected - courierShipping);
   const totalCogs = deliveredOrders.reduce((s, o) => s + (Number(costs[o.productId] || 0) * (Number(o.quantity) || 1)), 0);
+  const grossProfitDelivered = netRevenueAfterShipping - totalCogs;
   const totalReturnFee = returnedOrders.length * retFee;
+
+  // Expected profit from orders still in progress / pending
+  const pendingExpectedProfit = activeOrders.reduce((s, o) => {
+    const net = Math.max(0, Number(o.totalPrice || 0) - Number(o.shippingFee || 0));
+    const c = Number(costs[o.productId] || 0) * (Number(o.quantity) || 1);
+    return s + (net - c);
+  }, 0);
 
   const spendDates = Object.keys(spendMap).sort().reverse();
   const totalAdUsd = spendDates.reduce((s, dt) => s + Number(spendMap[dt]?.usd || 0), 0);
   const totalAdDzd = Math.round(totalAdUsd * usdRate);
 
-  const netProfit = netRevenueAfterShipping - totalCogs - totalAdDzd - totalReturnFee;
+  const netProfit = grossProfitDelivered - totalAdDzd - totalReturnFee;
   const decided = deliveredOrders.length + returnedOrders.length;
-  const deliveryRate = decided ? Math.round((deliveredOrders.length / decided) * 100) : 0;
-  const cpaDeliveredUsd = deliveredOrders.length ? (totalAdUsd / deliveredOrders.length).toFixed(2) : '—';
+  const deliveryRateDecided = decided ? Math.round((deliveredOrders.length / decided) * 100) : 0;
+  const deliveryRateTotal = orders.length ? Math.round((deliveredOrders.length / orders.length) * 100) : 0;
+  const cpaDeliveredUsd = deliveredOrders.length ? (totalAdUsd / deliveredOrders.length).toFixed(2) : '0.00';
 
-  // Daily P&L map
+  const extDeliveredCount = extOrders.filter(o => o.status === 'delivered').length;
+  const extReturnedCount = extOrders.filter(o => o.ecotrackReturned || o.status === 'cancelled').length;
+  const unmatchedCostExt = extOrders.filter(o => o.status === 'delivered' && !costs[o.productId]).length;
+
+  // Group daily P&L by ORDER CREATION DATE (createdAt) so each day aligns with its ad spend!
   const allDatesSet = new Set(spendDates);
-  deliveredOrders.forEach(o => {
-    const dt = (o.deliveredAt || o.createdAt || '').slice(0, 10);
+  orders.forEach(o => {
+    const dt = (o.createdAt || '').slice(0, 10);
     if (dt) allDatesSet.add(dt);
   });
   const allDates = Array.from(allDatesSet).sort().reverse();
 
   const dailyRowsHtml = allDates.map(dt => {
-    const dayDel = deliveredOrders.filter(o => (o.deliveredAt || o.createdAt || '').slice(0, 10) === dt);
+    const dayAll = orders.filter(o => (o.createdAt || '').slice(0, 10) === dt);
+    const dayDel = dayAll.filter(o => o.status === 'delivered');
+    const dayAct = dayAll.filter(o => o.status === 'shipped' || o.status === 'confirmed' || o.status === 'pending');
     const dayNetRev = dayDel.reduce((s, o) => s + Math.max(0, Number(o.totalPrice || 0) - Number(o.shippingFee || 0)), 0);
     const dayCogs = dayDel.reduce((s, o) => s + (Number(costs[o.productId] || 0) * (Number(o.quantity) || 1)), 0);
     const sp = spendMap[dt];
@@ -340,11 +361,11 @@ function renderFinanceTab() {
     return `
       <tr>
         <td><strong>${dt}</strong></td>
-        <td>${dayDel.length}</td>
-        <td>${dayNetRev.toLocaleString('fr-FR')} دج</td>
-        <td>${dayCogs.toLocaleString('fr-FR')} دج</td>
-        <td>$${dayUsd.toFixed(2)} <span style="font-size:11px;color:var(--muted);">(${dayDzd.toLocaleString('fr-FR')} دج)</span>${accDetails ? `<br><span style="font-size:10px;color:var(--muted);">${accDetails}</span>` : ''}</td>
-        <td style="font-weight:800;color:${dayProfit >= 0 ? '#15803d' : '#b91c1c'};">${dayProfit >= 0 ? '+' : ''}${dayProfit.toLocaleString('fr-FR')} دج</td>
+        <td><strong>${dayDel.length}</strong>${dayAct.length ? ` <span style="font-size:11px;color:var(--muted);">(+${dayAct.length} جارية)</span>` : ''}</td>
+        <td>${fmtDzd(dayNetRev)}</td>
+        <td>${fmtDzd(dayCogs)}</td>
+        <td>${fmtUsd(dayUsd)} <span style="font-size:11px;color:var(--muted);">(${fmtDzd(dayDzd)})</span>${accDetails ? `<br><span style="font-size:10px;color:var(--muted);" dir="ltr">${accDetails}</span>` : ''}</td>
+        <td style="font-weight:800;color:${dayProfit >= 0 ? '#15803d' : '#b91c1c'};">${fmtSignedDzd(dayProfit)}</td>
         <td>${sp ? `<button class="btn btn-danger del-spend" data-date="${dt}" style="padding:4px 8px;font-size:11px;">حذف</button>` : '—'}</td>
       </tr>
     `;
@@ -354,26 +375,48 @@ function renderFinanceTab() {
   el.innerHTML = `
     <div class="toolbar">
       <div>
-        <h3>💰 الأرباح والحسابات الحقيقية</h3>
-        <span style="font-size:12px;color:var(--muted);">الدولار: <strong>${usdRate} دج</strong> | الرتور: <strong>${retFee === 0 ? 'باطل (0 دج)' : retFee + ' دج'}</strong> | التوصيل يخصم لشركة التوصيل عند التسليم</span>
+        <h3>💰 الأرباح والحسابات الحقيقية (المتجر + dzbuild)</h3>
+        <span style="font-size:12px;color:var(--muted);">الدولار: <strong>${usdRate} دج</strong> | الرتور: <strong>${retFee === 0 ? 'باطل (0 دج)' : retFee + ' دج'}</strong> | يشمل <strong>${storeOrders.length}</strong> طلبية من المتجر + <strong>${extOrders.length}</strong> طرد من dzbuild/Ecotrack</span>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-primary" id="syncEcoStatusBtn" style="background:#0f766e;">🔄 تحديث الحالات من Ecotrack</button>
+        <button class="btn btn-primary" id="syncEcoStatusBtn" style="background:#0f766e;">🔄 تحديث وجلب كل طرود Ecotrack</button>
         <button class="btn btn-primary" id="syncMetaSpendBtn">📡 جلب مصروف الإعلانات (Meta)</button>
       </div>
     </div>
     <div id="finSyncMsg" style="font-size:13px;font-weight:700;margin-bottom:12px;"></div>
+    ${unmatchedCostExt ? `<div style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:8px 12px;font-size:12px;font-weight:700;margin-bottom:12px;">⚠️ يوجد ${unmatchedCostExt} طرد خارجي (dzbuild) مستلم لم نتمكن من ربط اسم موديله تلقائيًا بسعر الشراء — راجع جدول الطرود الخارجية أسفل الصفحة.</div>` : ''}
 
-    <div class="stats-grid" style="margin-bottom:16px;">
+    <div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr));margin-bottom:16px;">
       <div class="stat-card" style="background:${netProfit >= 0 ? '#f0fdf4' : '#fef2f2'};border-color:${netProfit >= 0 ? '#bbf7d0' : '#fecaca'};">
-        <span>صافي الربح الحقيقي</span>
-        <strong style="color:${netProfit >= 0 ? '#15803d' : '#b91c1c'};">${netProfit >= 0 ? '+' : ''}${netProfit.toLocaleString('fr-FR')} دج</strong>
+        <span>صافي الربح المحقق (المستلمة فقط)</span>
+        <strong style="color:${netProfit >= 0 ? '#15803d' : '#b91c1c'};">${fmtSignedDzd(netProfit)}</strong>
+        <span style="font-size:11px;color:var(--muted);">ربح المستلمة قبل الإعلانات: ${fmtSignedDzd(grossProfitDelivered)}</span>
       </div>
-      <div class="stat-card"><span>المستلمة (تم التسليم)</span><strong>${deliveredOrders.length} <span style="font-size:13px;color:var(--muted);">(${deliveryRate}%)</span></strong></div>
-      <div class="stat-card"><span>قيد الانتظار / التوصيل</span><strong>${activeOrders.length}</strong></div>
-      <div class="stat-card"><span>الرتور / الملغاة (0 دج)</span><strong>${returnedOrders.length}</strong></div>
-      <div class="stat-card"><span>صافي المبيعات (بعد التوصيل)</span><strong>${netRevenueAfterShipping.toLocaleString('fr-FR')} دج</strong><span style="font-size:11px;color:var(--muted);">توصيل الشركة: ${courierShipping.toLocaleString('fr-FR')} دج</span></div>
-      <div class="stat-card"><span>مصروف الإعلانات (الحسابين)</span><strong>$${totalAdUsd.toFixed(2)}</strong><span style="font-size:11px;color:var(--muted);">${totalAdDzd.toLocaleString('fr-FR')} دج | CPA مستلم: $${cpaDeliveredUsd}</span></div>
+      <div class="stat-card" style="background:#eff6ff;border-color:#bfdbfe;">
+        <span>الربح المتوقع (الطلبيات الجارية)</span>
+        <strong style="color:#1d4ed8;">${fmtSignedDzd(pendingExpectedProfit)}</strong>
+        <span style="font-size:11px;color:var(--muted);">الإجمالي إذا تسلمت الكل: ${fmtSignedDzd(netProfit + pendingExpectedProfit)}</span>
+      </div>
+      <div class="stat-card">
+        <span>المستلمة (تم التسليم)</span>
+        <strong>${deliveredOrders.length} / ${orders.length}</strong>
+        <span style="font-size:11px;color:var(--muted);">منتهية: ${deliveryRateDecided}% | من الكل: ${deliveryRateTotal}% (dzbuild: ${extDeliveredCount})</span>
+      </div>
+      <div class="stat-card">
+        <span>قيد التوصيل / الرتور</span>
+        <strong>${activeOrders.length} / ${returnedOrders.length}</strong>
+        <span style="font-size:11px;color:var(--muted);">الرتور باطل (dzbuild: ${extReturnedCount})</span>
+      </div>
+      <div class="stat-card">
+        <span>صافي المبيعات (بعد التوصيل)</span>
+        <strong>${fmtDzd(netRevenueAfterShipping)}</strong>
+        <span style="font-size:11px;color:var(--muted);">رأس مال السلعة: ${fmtDzd(totalCogs)} | التوصيل: ${fmtDzd(courierShipping)}</span>
+      </div>
+      <div class="stat-card">
+        <span>مصروف الإعلانات (الحسابين)</span>
+        <strong>${fmtUsd(totalAdUsd)}</strong>
+        <span style="font-size:11px;color:var(--muted);">${fmtDzd(totalAdDzd)} | CPA مستلم: ${fmtUsd(cpaDeliveredUsd)}</span>
+      </div>
     </div>
 
     <div class="grid-2" style="margin-bottom:18px;">
@@ -412,7 +455,7 @@ function renderFinanceTab() {
       <button class="btn btn-primary" id="saveProductCostsBtn">حفظ تكاليف المنتجات</button>
     </div>
 
-    <h4 style="margin-bottom:8px;">📅 التفصيل اليومي للأرباح والمصاريف</h4>
+    <h4 style="margin-bottom:8px;">📅 التفصيل اليومي للأرباح والمصاريف (حسب تاريخ الطلب)</h4>
     ${allDates.length ? `
       <table>
         <thead>
@@ -429,6 +472,39 @@ function renderFinanceTab() {
         <tbody>${dailyRowsHtml}</tbody>
       </table>
     ` : '<p style="text-align:center;padding:20px;color:var(--muted);">اضغط تحديث من Ecotrack أو سجّل مصروف اليوم لعرض التفصيل اليومي.</p>'}
+
+    ${extOrders.length ? `
+      <h4 style="margin:20px 0 8px;">📦 طرود dzbuild / خارجية المجلوبة من Ecotrack (${extOrders.length})</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>التاريخ</th>
+            <th>رقم التتبع / الزبون</th>
+            <th>المنتج (المطابق)</th>
+            <th>الحالة</th>
+            <th>المبلغ / التوصيل</th>
+            <th>التكلفة</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${extOrders.map(e => {
+            const c = Number(costs[e.productId] || 0) * (Number(e.quantity) || 1);
+            const stLabel = e.status === 'delivered' ? '✅ تم التسليم' : (e.ecotrackReturned || e.status === 'cancelled' ? '🔴 رتور' : '🚚 جارية');
+            return `
+              <tr>
+                <td style="font-size:11px;">${(e.createdAt || '').slice(0, 10)}</td>
+                <td><strong>${e.tracking}</strong><br><span style="font-size:11px;color:var(--muted);">${e.customerName} (${e.wilayaName})</span></td>
+                <td style="font-size:12px;">${e.productName}${e.matchedProductName ? `<br><span style="font-size:10px;color:#15803d;">← ${e.matchedProductName}</span>` : '<br><span style="font-size:10px;color:#b91c1c;">غير مطابق</span>'}</td>
+                <td style="font-size:12px;font-weight:700;">${stLabel}<br><span style="font-size:10px;color:var(--muted);">${e.ecotrackStatus || ''}</span></td>
+                <td style="font-size:12px;">${fmtDzd(e.totalPrice)}<br><span style="font-size:10px;color:var(--muted);">توصيل: ${fmtDzd(e.shippingFee)}</span></td>
+                <td style="font-size:12px;">${c ? fmtDzd(c) : '—'}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    ` : ''}
+
     <div style="font-size:11px;color:var(--muted);margin-top:8px;">
       آخر مزامنة Ecotrack: ${fin.lastEcotrackSync ? new Date(fin.lastEcotrackSync).toLocaleString('fr-FR') : 'لم تتم بعد'} |
       آخر مزامنة Meta Ads: ${fin.lastMetaSync ? new Date(fin.lastMetaSync).toLocaleString('fr-FR') : 'لم تتم بعد'}
@@ -444,7 +520,7 @@ function renderFinanceTab() {
   document.getElementById('syncEcoStatusBtn').addEventListener('click', async () => {
     const btn = document.getElementById('syncEcoStatusBtn');
     btn.disabled = true;
-    showMsg('⏳ جاري تحديث حالات الطلبيات من Ecotrack...', false);
+    showMsg('⏳ جاري تحديث حالات الطلبيات وجلب طرود dzbuild من Ecotrack...', false);
     try {
       const r = await fetch('/api/admin/ecotrack/sync', { method: 'POST' });
       const d = await r.json();
@@ -453,7 +529,7 @@ function renderFinanceTab() {
       ACTIVE_TAB = 'finance';
       renderDashboard();
       const m = document.getElementById('finSyncMsg');
-      if (m) { m.style.color = '#15803d'; m.textContent = `✅ تمت مزامنة Ecotrack: تم فحص ${d.checked} طلبية، تحديث ${d.updated} (مستلمة: ${d.delivered} | رتور: ${d.returned})`; }
+      if (m) { m.style.color = '#15803d'; m.textContent = `✅ تمت مزامنة Ecotrack: المتجر (${d.delivered} مستلمة / ${d.returned} رتور) + dzbuild خارجي (${d.externalCount} طرد، منها ${d.externalDelivered} مستلمة و${d.externalReturned} رتور)`; }
     } catch {
       showMsg('❌ تعذر الاتصال بالخادم', true);
       btn.disabled = false;
