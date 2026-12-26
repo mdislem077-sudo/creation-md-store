@@ -575,18 +575,38 @@ function getFinanceState(store) {
   if (!f.metaAdAccountIds) f.metaAdAccountIds = '1158519440343721,598301992643415';
   if (!f.productCosts || typeof f.productCosts !== 'object') f.productCosts = {};
   if (!f.dailyAdSpend || typeof f.dailyAdSpend !== 'object') f.dailyAdSpend = {};
+  if (!Array.isArray(f.externalOrders)) f.externalOrders = [];
   return f;
+}
+
+function matchProductByText(products, text) {
+  const s = String(text || '').toLowerCase();
+  if (!s) return null;
+  const rules = [
+    { kw: /نجم|nejma|najma/, match: p => /نجم/.test(p.name) },
+    { kw: /يناير|yennayer|yanayar|yenayer/, match: p => /يناير/.test(p.name) },
+    { kw: /طرز|استراس|strass|estras|tarz/, match: p => /طرز/.test(p.name) },
+    { kw: /sahra|سهر|ساهرا/, match: p => /sahra/i.test(p.name) },
+    { kw: /evas|ايفاز|évas|manche/, match: p => /evas/i.test(p.name) }
+  ];
+  for (const r of rules) {
+    if (r.kw.test(s)) {
+      const found = products.find(r.match);
+      if (found) return found;
+    }
+  }
+  return products.find(p => s.includes(String(p.name || '').toLowerCase())) || null;
 }
 
 function classifyEcotrackStatus(raw) {
   const s = String(raw || '').toLowerCase();
-  if (/livr[eé]|deliver|encaiss|pay[eé]|valide.*livr|تم التسليم|مستلم/.test(s) && !/echou|échou|non\s*livr|tentat|retour/.test(s)) {
+  if (/livr[eé]|deliver|encaiss|pay[eé]|valide.*livr|تم التسليم|مستلم/.test(s) && !/echou|échou|non[\s_]*livr|tentat|retour/.test(s)) {
     return 'delivered';
   }
   if (/retour|return|echou|échou|refus|annul|رتور|إرجاع|ملغ/.test(s)) {
     return 'returned';
   }
-  if (/expedi|expédi|cours|route|transit|station|dispatch|pret|prêt|en\s*livraison|في الطريق|التوصيل/.test(s)) {
+  if (/expedi|expédi|cours|route|transit|station|dispatch|pret|prêt|vers[\s_]*hub|en[\s_]*livr|في الطريق|التوصيل/.test(s)) {
     return 'shipped';
   }
   return '';
@@ -619,6 +639,7 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
       metaAdsTokenConfigured,
       productCosts: fin.productCosts,
       dailyAdSpend: fin.dailyAdSpend,
+      externalOrders: fin.externalOrders || [],
       lastEcotrackSync: fin.lastEcotrackSync || null,
       lastMetaSync: fin.lastMetaSync || null
     },
@@ -714,6 +735,8 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
   let deliveredCount = 0;
   let returnedCount = 0;
   let checked = 0;
+  const matchedTrackings = new Set();
+  const matchedRefs = new Set();
 
   for (const order of store.orders) {
     let remote = (order.tracking && fetchedMap.get(String(order.tracking))) || refMap.get(String(order.id));
@@ -730,6 +753,8 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
       } catch {}
     }
     if (!remote) continue;
+    if (remote.tracking) matchedTrackings.add(String(remote.tracking));
+    if (remote.reference) matchedRefs.add(String(remote.reference));
     checked++;
     if (remote.tracking && (!order.tracking || order.tracking === 'تم الإرسال')) {
       order.tracking = String(remote.tracking);
@@ -757,6 +782,49 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
     }
   }
 
+  // Import unmatched remote Ecotrack orders (e.g. older dzbuild orders) into fin.externalOrders
+  const externalOrders = [];
+  for (const [trk, entry] of fetchedMap.entries()) {
+    if (matchedTrackings.has(trk) || (entry.reference && matchedRefs.has(String(entry.reference)))) continue;
+    const raw = entry.raw || {};
+    const wCode = Number(raw.wilaya_id || raw.code_wilaya || raw.wilaya_code || 0);
+    const wilaya = store.wilayas.find(w => Number(w.code) === wCode);
+    const isDesk = Number(raw.stop_desk || raw.type_livraison || 0) === 1;
+    const totalPrice = Number(raw.montant || raw.total || raw.price || 0);
+    const rawShip = Number(raw.tarif_prestation || raw.tarif || raw.shipping_fee || raw.frais_livraison || 0);
+    const shippingFee = rawShip > 0 ? rawShip : (wilaya ? (isDesk ? Number(wilaya.officePrice) : Number(wilaya.homePrice)) : 0);
+    const rawProd = String(raw.produit || raw.products || raw.remarque || raw.article || raw.reference || 'طلب خارجي').trim();
+    const matchedProd = matchProductByText(store.products, `${rawProd} ${raw.remarque || ''}`);
+    const qty = Math.max(1, Number(raw.quantite || raw.quantity || raw.qty || 1));
+    const mapped = classifyEcotrackStatus(entry.status);
+    const createdAtRaw = raw.created_at || raw.date_creation || raw.date || '';
+    const dateStr = createdAtRaw ? String(createdAtRaw).slice(0, 10) : '';
+
+    externalOrders.push({
+      id: String(entry.reference || trk),
+      tracking: trk,
+      createdAt: dateStr ? `${dateStr}T12:00:00.000Z` : new Date().toISOString(),
+      status: mapped === 'delivered' ? 'delivered' : (mapped === 'returned' ? 'cancelled' : (mapped === 'shipped' ? 'shipped' : 'pending')),
+      ecotrackStatus: entry.status,
+      ecotrackReturned: mapped === 'returned',
+      customerName: String(raw.client || raw.nom_client || raw.name || '—').trim(),
+      phone: String(raw.telephone || raw.phone || '').trim(),
+      wilayaCode: wCode,
+      wilayaName: wilaya ? wilaya.name : String(raw.wilaya || raw.commune || '—'),
+      commune: String(raw.commune || '').trim(),
+      deliveryType: isDesk ? 'office' : 'home',
+      productId: matchedProd ? matchedProd.id : '',
+      productName: rawProd || (matchedProd ? matchedProd.name : 'dzbuild'),
+      matchedProductName: matchedProd ? matchedProd.name : '',
+      quantity: qty,
+      shippingFee,
+      totalPrice,
+      external: true,
+      rawKeys: Object.keys(raw).slice(0, 20)
+    });
+  }
+  fin.externalOrders = externalOrders;
+
   fin.lastEcotrackSync = new Date().toISOString();
   writeStore(store);
   res.json({
@@ -765,6 +833,9 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
     updated,
     delivered: deliveredCount,
     returned: returnedCount,
+    externalCount: externalOrders.length,
+    externalDelivered: externalOrders.filter(x => x.status === 'delivered').length,
+    externalReturned: externalOrders.filter(x => x.ecotrackReturned).length,
     totalRemote: fetchedMap.size,
     trackedLocal: trackedOrders.length,
     lastEcotrackSync: fin.lastEcotrackSync
