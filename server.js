@@ -565,15 +565,44 @@ app.post('/api/admin/logout', (req, res) => {
   res.json({ success: true });
 });
 
+function getFinanceState(store) {
+  if (!store.finance || typeof store.finance !== 'object') {
+    store.finance = {};
+  }
+  const f = store.finance;
+  if (f.usdToDzdRate === undefined || f.usdToDzdRate === null || f.usdToDzdRate === '') f.usdToDzdRate = 300;
+  if (f.returnFeeDzd === undefined || f.returnFeeDzd === null || f.returnFeeDzd === '') f.returnFeeDzd = 0;
+  if (!f.metaAdAccountIds) f.metaAdAccountIds = '1158519440343721,598301992643415';
+  if (!f.productCosts || typeof f.productCosts !== 'object') f.productCosts = {};
+  if (!f.dailyAdSpend || typeof f.dailyAdSpend !== 'object') f.dailyAdSpend = {};
+  return f;
+}
+
+function classifyEcotrackStatus(raw) {
+  const s = String(raw || '').toLowerCase();
+  if (/livr[eé]|deliver|encaiss|pay[eé]|valide.*livr|تم التسليم|مستلم/.test(s) && !/echou|échou|non\s*livr|tentat|retour/.test(s)) {
+    return 'delivered';
+  }
+  if (/retour|return|echou|échou|refus|annul|رتور|إرجاع|ملغ/.test(s)) {
+    return 'returned';
+  }
+  if (/expedi|expédi|cours|route|transit|station|dispatch|pret|prêt|en\s*livraison|في الطريق|التوصيل/.test(s)) {
+    return 'shipped';
+  }
+  return '';
+}
+
 app.get('/api/admin/data', requireAdmin, (req, res) => {
   const store = readStore();
   const eco = getEcotrackConfig(store);
   const tg = getTelegramConfig(store);
+  const fin = getFinanceState(store);
   const viewsChart = Object.keys(store.dailyViews).sort().map(date => ({
     date,
     views: store.dailyViews[date].views || 0,
     visitors: Array.isArray(store.dailyViews[date].visitors) ? store.dailyViews[date].visitors.length : (Number(store.dailyViews[date].visitors) || 0)
   }));
+  const metaAdsTokenConfigured = Boolean((process.env.META_ADS_TOKEN || fin.metaAdsToken || '').trim());
   res.json({
     settings: {
       ...store.settings,
@@ -583,12 +612,226 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
       telegramChatId: tg.chatId,
       telegramConfigured: Boolean(tg.botToken && tg.chatId)
     },
+    finance: {
+      usdToDzdRate: Number(fin.usdToDzdRate) || 300,
+      returnFeeDzd: Number(fin.returnFeeDzd) || 0,
+      metaAdAccountIds: fin.metaAdAccountIds,
+      metaAdsTokenConfigured,
+      productCosts: fin.productCosts,
+      dailyAdSpend: fin.dailyAdSpend,
+      lastEcotrackSync: fin.lastEcotrackSync || null,
+      lastMetaSync: fin.lastMetaSync || null
+    },
     products: store.products,
     orders: store.orders,
     abandonedCarts: store.abandonedCarts,
     viewsChart,
     behaviorStats: store.behaviorStats || { homeVisits: 0, scroll50: 0, scroll90: 0, productViews: {} },
     wilayas: store.wilayas
+  });
+});
+
+app.put('/api/admin/finance/settings', requireAdmin, (req, res) => {
+  const store = readStore();
+  const fin = getFinanceState(store);
+  const b = req.body || {};
+  if (b.usdToDzdRate !== undefined) fin.usdToDzdRate = Math.max(1, Number(b.usdToDzdRate) || 300);
+  if (b.returnFeeDzd !== undefined) fin.returnFeeDzd = Math.max(0, Number(b.returnFeeDzd) || 0);
+  if (b.metaAdAccountIds !== undefined) fin.metaAdAccountIds = String(b.metaAdAccountIds).trim();
+  if (b.metaAdsToken !== undefined && String(b.metaAdsToken).trim() !== '') {
+    fin.metaAdsToken = String(b.metaAdsToken).trim();
+  }
+  if (b.productCosts && typeof b.productCosts === 'object') {
+    const cleaned = {};
+    Object.keys(b.productCosts).forEach(k => {
+      cleaned[k] = Math.max(0, Number(b.productCosts[k]) || 0);
+    });
+    fin.productCosts = cleaned;
+  }
+  writeStore(store);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/finance/ad-spend', requireAdmin, (req, res) => {
+  const store = readStore();
+  const fin = getFinanceState(store);
+  const date = String(req.body?.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return res.status(400).json({ error: 'يرجى اختيار تاريخ صحيح (YYYY-MM-DD)' });
+  }
+  const usd = Math.max(0, Number(req.body?.usd) || 0);
+  const note = String(req.body?.note || '').trim();
+  fin.dailyAdSpend[date] = { usd, source: 'manual', note, accounts: fin.dailyAdSpend[date]?.accounts || {} };
+  writeStore(store);
+  res.json({ success: true, entry: fin.dailyAdSpend[date] });
+});
+
+app.delete('/api/admin/finance/ad-spend/:date', requireAdmin, (req, res) => {
+  const store = readStore();
+  const fin = getFinanceState(store);
+  delete fin.dailyAdSpend[req.params.date];
+  writeStore(store);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
+  const store = readStore();
+  const fin = getFinanceState(store);
+  const { url, token } = getEcotrackConfig(store);
+  if (!token) {
+    return res.status(400).json({ error: 'يرجى إضافة Ecotrack API Token أولاً' });
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const trackedOrders = store.orders.filter(o => o.tracking && o.tracking !== 'تم الإرسال');
+  let fetchedMap = new Map();
+  let refMap = new Map();
+
+  try {
+    // Try bulk paginated GET /api/v1/get/orders first (up to 5 pages)
+    for (let page = 1; page <= 5; page++) {
+      const r = await fetch(`${url}/api/v1/get/orders?page=${page}`, { headers });
+      if (!r.ok) break;
+      const d = await r.json().catch(() => null);
+      const list = Array.isArray(d?.data) ? d.data : (Array.isArray(d?.orders) ? d.orders : (Array.isArray(d) ? d : []));
+      if (!list.length) break;
+      list.forEach(item => {
+        const trk = item.tracking || item.tracking_code || item.code_suivi;
+        const ref = item.reference || item.order_id;
+        const st = item.status || item.etat || item.statut || item.last_status || item.activity || '';
+        const entry = { tracking: trk, reference: ref, status: String(st || ''), raw: item };
+        if (trk) fetchedMap.set(String(trk), entry);
+        if (ref) refMap.set(String(ref), entry);
+      });
+      if (d?.last_page && page >= Number(d.last_page)) break;
+      if (list.length < 10) break;
+    }
+  } catch (err) {
+    console.error('Ecotrack bulk sync error:', err.message);
+  }
+
+  let updated = 0;
+  let deliveredCount = 0;
+  let returnedCount = 0;
+  let checked = 0;
+
+  for (const order of store.orders) {
+    let remote = (order.tracking && fetchedMap.get(String(order.tracking))) || refMap.get(String(order.id));
+    if (!remote && order.tracking && order.tracking !== 'تم الإرسال') {
+      try {
+        const r = await fetch(`${url}/api/v1/get/tracking/info?tracking=${encodeURIComponent(order.tracking)}`, { headers });
+        if (r.ok) {
+          const d = await r.json().catch(() => null);
+          const hist = d?.activity || d?.history || d?.data?.activity || [];
+          const lastEv = Array.isArray(hist) && hist.length ? (hist[hist.length - 1]?.status || hist[hist.length - 1]?.event || hist[0]?.status || '') : '';
+          const st = d?.status || d?.etat || d?.statut || d?.data?.status || lastEv || '';
+          if (st) remote = { tracking: order.tracking, status: String(st) };
+        }
+      } catch {}
+    }
+    if (!remote) continue;
+    checked++;
+    if (remote.tracking && (!order.tracking || order.tracking === 'تم الإرسال')) {
+      order.tracking = String(remote.tracking);
+    }
+    order.ecotrackStatus = remote.status;
+    const mapped = classifyEcotrackStatus(remote.status);
+    if (mapped === 'delivered') {
+      if (order.status !== 'delivered') {
+        order.status = 'delivered';
+        if (!order.deliveredAt) order.deliveredAt = new Date().toISOString();
+        updated++;
+      }
+      order.ecotrackReturned = false;
+      deliveredCount++;
+    } else if (mapped === 'returned') {
+      if (order.status !== 'cancelled' || !order.ecotrackReturned) {
+        order.status = 'cancelled';
+        order.ecotrackReturned = true;
+        updated++;
+      }
+      returnedCount++;
+    } else if (mapped === 'shipped' && (order.status === 'pending' || order.status === 'confirmed')) {
+      order.status = 'shipped';
+      updated++;
+    }
+  }
+
+  fin.lastEcotrackSync = new Date().toISOString();
+  writeStore(store);
+  res.json({
+    success: true,
+    checked,
+    updated,
+    delivered: deliveredCount,
+    returned: returnedCount,
+    totalRemote: fetchedMap.size,
+    trackedLocal: trackedOrders.length,
+    lastEcotrackSync: fin.lastEcotrackSync
+  });
+});
+
+app.post('/api/admin/finance/sync-meta', requireAdmin, async (req, res) => {
+  const store = readStore();
+  const fin = getFinanceState(store);
+  const token = (process.env.META_ADS_TOKEN || fin.metaAdsToken || '').trim();
+  if (!token) {
+    return res.status(400).json({
+      error: 'يرجى إضافة Meta Ads Token (بصلاحية ads_read) في إعدادات الحسابات المالية أو في Render كمتغير META_ADS_TOKEN. يمكنك في نفس الوقت إدخال الصرف اليومي يدوياً أدناه.'
+    });
+  }
+
+  const accountIds = String(fin.metaAdAccountIds || '1158519440343721,598301992643415')
+    .split(',')
+    .map(x => x.trim().replace(/^act_/, ''))
+    .filter(Boolean);
+
+  const dateMap = {};
+  const accountTotals = {};
+  const errors = [];
+
+  for (const accId of accountIds) {
+    try {
+      const apiUrl = `https://graph.facebook.com/v21.0/act_${accId}/insights?fields=spend,account_name,date_start&time_increment=1&date_preset=last_30d&limit=60&access_token=${encodeURIComponent(token)}`;
+      const r = await fetch(apiUrl);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.error) {
+        errors.push(`act_${accId}: ${d.error?.message || r.status}`);
+        continue;
+      }
+      const rows = Array.isArray(d.data) ? d.data : [];
+      accountTotals[accId] = { name: rows[0]?.account_name || accId, totalUsd: 0, days: rows.length };
+      rows.forEach(row => {
+        const dt = row.date_start;
+        const spend = Number(row.spend) || 0;
+        if (!dt) return;
+        if (!dateMap[dt]) dateMap[dt] = { usd: 0, source: 'meta', accounts: {} };
+        dateMap[dt].accounts[accId] = Number(spend.toFixed(2));
+        dateMap[dt].usd = Number((dateMap[dt].usd + spend).toFixed(2));
+        accountTotals[accId].totalUsd = Number((accountTotals[accId].totalUsd + spend).toFixed(2));
+      });
+    } catch (err) {
+      errors.push(`act_${accId}: ${err.message}`);
+    }
+  }
+
+  const dates = Object.keys(dateMap);
+  if (!dates.length && errors.length) {
+    return res.status(400).json({ error: `تعذر جلب البيانات من Meta: ${errors.join(' | ')}` });
+  }
+
+  dates.forEach(dt => {
+    fin.dailyAdSpend[dt] = dateMap[dt];
+  });
+  fin.lastMetaSync = new Date().toISOString();
+  writeStore(store);
+
+  res.json({
+    success: true,
+    daysSynced: dates.length,
+    accounts: accountTotals,
+    errors,
+    lastMetaSync: fin.lastMetaSync
   });
 });
 
