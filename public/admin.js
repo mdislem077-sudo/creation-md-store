@@ -290,8 +290,12 @@ function renderDashboard() {
   if (ACTIVE_TAB === 'settings') renderSettingsTab();
 }
 
+function algiersToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date());
+}
+
 let FIN_FROM = '2026-12-15';
-let FIN_TO = new Date().toISOString().slice(0, 10);
+let FIN_TO = algiersToday();
 let FIN_DATE_MODE = 'delivered'; // 'delivered' (default) or 'created'
 
 function renderFinanceTab() {
@@ -498,8 +502,8 @@ function renderFinanceTab() {
         <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px;">
           <h4 style="margin-bottom:8px;font-size:14px;">➕ تسجيل / تعديل مصروف الإعلانات يدوياً</h4>
           <div class="grid-2" style="margin-bottom:8px;">
-            <div><label style="font-size:12px;font-weight:700;">التاريخ</label><input type="date" id="finSpendDate" value="${new Date().toISOString().slice(0, 10)}" /></div>
-            <div><label style="font-size:12px;font-weight:700;">المصروف بالدولار ($)</label><input type="number" step="0.01" min="0" id="finSpendUsd" placeholder="مثال: 6.50" /></div>
+            <div><label style="font-size:12px;font-weight:700;">التاريخ</label><input type="date" id="finSpendDate" value="${algiersToday()}" /></div>
+            <div><label style="font-size:12px;font-weight:700;">المصروف بالدولار ($)</label><input type="text" inputmode="decimal" id="finSpendUsd" placeholder="مثال: 6.50" /></div>
           </div>
           <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">ملاحظة</label><input id="finSpendNote" placeholder="مثال: creation md + oussama" /></div>
           <button class="btn btn-primary" id="saveManualSpendBtn" style="width:100%;">حفظ مصروف اليوم</button>
@@ -550,11 +554,11 @@ function renderFinanceTab() {
 
   document.querySelectorAll('.fin-preset').forEach(btn => {
     btn.addEventListener('click', () => {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = algiersToday();
       const p = btn.dataset.preset;
       if (p === 'today') { FIN_FROM = today; FIN_TO = today; }
       else if (p === '7d') {
-        const d = new Date(); d.setDate(d.getDate() - 6);
+        const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 6);
         FIN_FROM = d.toISOString().slice(0, 10); FIN_TO = today;
       } else if (p === 'dec15') { FIN_FROM = '2026-12-15'; FIN_TO = today; }
       else if (p === 'all') { FIN_FROM = ''; FIN_TO = ''; }
@@ -609,18 +613,29 @@ function renderFinanceTab() {
 
   document.getElementById('saveManualSpendBtn').addEventListener('click', async () => {
     const date = document.getElementById('finSpendDate').value;
-    const usd = Number(document.getElementById('finSpendUsd').value);
+    const rawUsd = String(document.getElementById('finSpendUsd').value || '').trim().replace(',', '.');
+    const usd = Number(rawUsd);
     const note = document.getElementById('finSpendNote').value;
-    const r = await fetch('/api/admin/finance/ad-spend', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date, usd, note })
-    });
-    const d = await r.json();
-    if (!r.ok) { showMsg(`❌ ${d.error || 'خطأ'}`, true); return; }
-    await initAdmin();
-    ACTIVE_TAB = 'finance';
-    renderDashboard();
+    if (!date) { showMsg('❌ يرجى اختيار التاريخ', true); return; }
+    if (rawUsd === '' || !Number.isFinite(usd) || usd < 0) { showMsg('❌ يرجى إدخال مبلغ صحيح بالدولار (مثال: 6.50)', true); return; }
+    try {
+      const r = await fetch('/api/admin/finance/ad-spend', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, usd, note })
+      });
+      const d = await r.json();
+      if (!r.ok) { showMsg(`❌ ${d.error || 'خطأ'}`, true); return; }
+      if (FIN_TO && date > FIN_TO) FIN_TO = date;
+      if (FIN_FROM && date < FIN_FROM) FIN_FROM = date;
+      await initAdmin();
+      ACTIVE_TAB = 'finance';
+      renderDashboard();
+      const m = document.getElementById('finSyncMsg');
+      if (m) { m.style.color = '#15803d'; m.textContent = `✅ تم حفظ مصروف ${date}: $${usd.toFixed(2)}`; }
+    } catch {
+      showMsg('❌ تعذر الاتصال بالخادم أثناء حفظ المصروف', true);
+    }
   });
 
   document.querySelectorAll('.del-spend').forEach(btn => {
