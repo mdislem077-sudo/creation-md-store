@@ -972,13 +972,19 @@ app.post('/api/admin/finance/sync-meta', requireAdmin, async (req, res) => {
     .map(x => x.trim().replace(/^act_/, ''))
     .filter(Boolean);
 
+  const todayDz = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date());
+  const sinceDate = new Date(`${todayDz}T12:00:00Z`);
+  sinceDate.setUTCDate(sinceDate.getUTCDate() - 30);
+  const sinceDz = sinceDate.toISOString().slice(0, 10);
+  const timeRange = encodeURIComponent(JSON.stringify({ since: sinceDz, until: todayDz }));
+
   const dateMap = {};
   const accountTotals = {};
   const errors = [];
 
   for (const accId of accountIds) {
     try {
-      const apiUrl = `https://graph.facebook.com/v21.0/act_${accId}/insights?fields=spend,account_name,date_start&time_increment=1&date_preset=last_30d&limit=60&access_token=${encodeURIComponent(token)}`;
+      const apiUrl = `https://graph.facebook.com/v21.0/act_${accId}/insights?fields=spend,account_name,date_start&time_increment=1&time_range=${timeRange}&limit=60&access_token=${encodeURIComponent(token)}`;
       const r = await fetch(apiUrl);
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.error) {
