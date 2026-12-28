@@ -479,7 +479,7 @@ app.post('/api/abandoned', (req, res) => {
 });
 
 app.post('/api/orders', (req, res) => {
-  const { productId, customerName, phone, wilayaCode, commune, deliveryType, address, color, size, quantity } = req.body;
+  const { productId, customerName, phone, wilayaCode, commune, deliveryType, address, color, size, quantity, attribution } = req.body;
 
   if (!customerName || !phone || !wilayaCode) {
     return res.status(400).json({ error: 'يرجى ملء الاسم ورقم الهاتف والولاية' });
@@ -525,6 +525,31 @@ app.post('/api/orders', (req, res) => {
   const nextNum = (store.lastOrderNumber || 1000) + 1;
   store.lastOrderNumber = nextNum;
 
+  const rawAttr = attribution && typeof attribution === 'object' ? attribution : {};
+  const cleanStr = (v, max = 120) => String(v || '').trim().slice(0, max);
+  const utmSource = cleanStr(rawAttr.utm_source, 60).toLowerCase();
+  const fbclid = cleanStr(rawAttr.fbclid, 120);
+  const ttclid = cleanStr(rawAttr.ttclid, 120);
+  const referrer = cleanStr(rawAttr.referrer || req.headers.referer, 200);
+  let attrSource = cleanStr(rawAttr.source, 60).toLowerCase();
+  if (!attrSource || attrSource === 'direct') {
+    if (utmSource) attrSource = utmSource;
+    else if (ttclid || /tiktok\.com/i.test(referrer)) attrSource = 'tiktok';
+    else if (fbclid || /(facebook\.com|fb\.com|instagram\.com|l\.instagram\.com|lm\.facebook\.com)/i.test(referrer)) attrSource = 'meta';
+    else attrSource = 'direct';
+  }
+  const cleanAttr = {
+    source: attrSource,
+    utm_source: utmSource,
+    utm_medium: cleanStr(rawAttr.utm_medium, 60),
+    utm_campaign: cleanStr(rawAttr.utm_campaign, 120),
+    utm_content: cleanStr(rawAttr.utm_content, 120),
+    fbclid,
+    ttclid,
+    referrer,
+    landingPath: cleanStr(rawAttr.landingPath, 200)
+  };
+
   const order = {
     id: `CMD-${nextNum}`,
     createdAt: new Date().toISOString(),
@@ -545,7 +570,8 @@ app.post('/api/orders', (req, res) => {
     wilayaName: wilaya.name,
     commune: String(commune || '').trim(),
     address: String(address || '').trim(),
-    notes: ''
+    notes: '',
+    attribution: cleanAttr
   };
 
   store.orders.unshift(order);
@@ -556,9 +582,17 @@ app.post('/api/orders', (req, res) => {
   }
   writeStore(store);
 
+  const sourceLabel = cleanAttr.source === 'tiktok'
+    ? `🎵 TikTok${cleanAttr.utm_campaign ? ` (${cleanAttr.utm_campaign}${cleanAttr.utm_content ? ' / ' + cleanAttr.utm_content : ''})` : ''}`
+    : (cleanAttr.source === 'meta' || cleanAttr.source === 'facebook' || cleanAttr.source === 'fb' || cleanAttr.source === 'instagram' || cleanAttr.source === 'ig')
+      ? `📘 Meta${cleanAttr.utm_campaign ? ` (${cleanAttr.utm_campaign}${cleanAttr.utm_content ? ' / ' + cleanAttr.utm_content : ''})` : ''}`
+      : cleanAttr.source && cleanAttr.source !== 'direct'
+        ? `🔗 ${cleanAttr.source}${cleanAttr.utm_campaign ? ` (${cleanAttr.utm_campaign})` : ''}`
+        : '🌐 مباشر';
+
   sendTelegramNotification(
     store,
-    `🎉 طلبية جديدة (${order.id})!\n👤 الزبون: ${order.customerName}\n📞 الهاتف: ${order.phone}\n📍 الولاية: ${order.wilayaName} - ${order.commune}\n🚚 التوصيل: ${order.deliveryType === 'office' ? 'للمكتب' : 'للمنزل'}\n👗 المنتج: ${order.productName} (${order.color} / ${order.size}) × ${order.quantity}\n💰 المجموع: ${order.totalPrice} دج`
+    `🎉 طلبية جديدة (${order.id})!\n👤 الزبون: ${order.customerName}\n📞 الهاتف: ${order.phone}\n📍 الولاية: ${order.wilayaName} - ${order.commune}\n🚚 التوصيل: ${order.deliveryType === 'office' ? 'للمكتب' : 'للمنزل'}\n👗 المنتج: ${order.productName} (${order.color} / ${order.size}) × ${order.quantity}\n💰 المجموع: ${order.totalPrice} دج\n📣 المصدر: ${sourceLabel}`
   );
 
   const orderImgUrl = resolveColorImageUrl(store, order.productId, order.color, req.headers.origin || '');
