@@ -375,9 +375,18 @@ app.post('/api/track-view', (req, res) => {
   const store = readStore();
   const today = new Date().toISOString().slice(0, 10);
   if (!store.dailyViews[today]) {
-    store.dailyViews[today] = { views: 0, visitors: [] };
+    store.dailyViews[today] = { views: 0, visitors: [], sources: { meta: 0, tiktok: 0, direct: 0 } };
+  }
+  if (!store.dailyViews[today].sources || typeof store.dailyViews[today].sources !== 'object') {
+    store.dailyViews[today].sources = { meta: 0, tiktok: 0, direct: 0 };
   }
   store.dailyViews[today].views += 1;
+  const rawSrc = String(req.body?.source || '').trim().toLowerCase();
+  const ref = String(req.headers.referer || '').toLowerCase();
+  let srcKey = 'direct';
+  if (rawSrc === 'tiktok' || /tiktok\.com/.test(ref)) srcKey = 'tiktok';
+  else if (rawSrc === 'meta' || rawSrc === 'facebook' || rawSrc === 'fb' || rawSrc === 'instagram' || rawSrc === 'ig' || /(facebook\.com|fb\.com|instagram\.com)/.test(ref)) srcKey = 'meta';
+  store.dailyViews[today].sources[srcKey] = (store.dailyViews[today].sources[srcKey] || 0) + 1;
   const vid = String(req.body?.visitorId || req.ip || 'anon').slice(0, 40);
   if (Array.isArray(store.dailyViews[today].visitors)) {
     if (!store.dailyViews[today].visitors.includes(vid)) {
@@ -675,6 +684,7 @@ function getFinanceState(store) {
   }
   const f = store.finance;
   if (f.usdToDzdRate === undefined || f.usdToDzdRate === null || f.usdToDzdRate === '') f.usdToDzdRate = 300;
+  if (f.madToDzdRate === undefined || f.madToDzdRate === null || f.madToDzdRate === '') f.madToDzdRate = 25;
   if (f.returnFeeDzd === undefined || f.returnFeeDzd === null || f.returnFeeDzd === '') f.returnFeeDzd = 0;
   if (!f.metaAdAccountIds) f.metaAdAccountIds = '1158519440343721,598301992643415';
   if (!f.productCosts || typeof f.productCosts !== 'object') f.productCosts = {};
@@ -724,7 +734,8 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
   const viewsChart = Object.keys(store.dailyViews).sort().map(date => ({
     date,
     views: store.dailyViews[date].views || 0,
-    visitors: Array.isArray(store.dailyViews[date].visitors) ? store.dailyViews[date].visitors.length : (Number(store.dailyViews[date].visitors) || 0)
+    visitors: Array.isArray(store.dailyViews[date].visitors) ? store.dailyViews[date].visitors.length : (Number(store.dailyViews[date].visitors) || 0),
+    sources: store.dailyViews[date].sources || { meta: 0, tiktok: 0, direct: 0 }
   }));
   const metaAdsTokenConfigured = Boolean((process.env.META_ADS_TOKEN || fin.metaAdsToken || '').trim());
   res.json({
@@ -738,6 +749,7 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
     },
     finance: {
       usdToDzdRate: Number(fin.usdToDzdRate) || 300,
+      madToDzdRate: Number(fin.madToDzdRate) || 25,
       returnFeeDzd: Number(fin.returnFeeDzd) || 0,
       metaAdAccountIds: fin.metaAdAccountIds,
       metaAdsTokenConfigured,
@@ -761,6 +773,7 @@ app.put('/api/admin/finance/settings', requireAdmin, (req, res) => {
   const fin = getFinanceState(store);
   const b = req.body || {};
   if (b.usdToDzdRate !== undefined) fin.usdToDzdRate = Math.max(1, Number(b.usdToDzdRate) || 300);
+  if (b.madToDzdRate !== undefined) fin.madToDzdRate = Math.max(1, Number(b.madToDzdRate) || 25);
   if (b.returnFeeDzd !== undefined) fin.returnFeeDzd = Math.max(0, Number(b.returnFeeDzd) || 0);
   if (b.metaAdAccountIds !== undefined) fin.metaAdAccountIds = String(b.metaAdAccountIds).trim();
   if (b.metaAdsToken !== undefined && String(b.metaAdsToken).trim() !== '') {
@@ -784,9 +797,17 @@ app.post('/api/admin/finance/ad-spend', requireAdmin, (req, res) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return res.status(400).json({ error: 'يرجى اختيار تاريخ صحيح (YYYY-MM-DD)' });
   }
-  const usd = Math.max(0, Number(req.body?.usd) || 0);
-  const note = String(req.body?.note || '').trim();
-  fin.dailyAdSpend[date] = { usd, source: 'manual', note, accounts: fin.dailyAdSpend[date]?.accounts || {} };
+  const prev = fin.dailyAdSpend[date] || {};
+  const usd = req.body?.usd !== undefined && req.body?.usd !== '' ? Math.max(0, Number(req.body.usd) || 0) : (Number(prev.usd) || 0);
+  const tiktokMad = req.body?.tiktokMad !== undefined && req.body?.tiktokMad !== '' ? Math.max(0, Number(req.body.tiktokMad) || 0) : (Number(prev.tiktokMad) || 0);
+  const note = req.body?.note !== undefined ? String(req.body.note).trim() : (prev.note || '');
+  fin.dailyAdSpend[date] = {
+    usd,
+    tiktokMad,
+    source: prev.source === 'meta' ? 'meta+manual' : 'manual',
+    note,
+    accounts: prev.accounts || {}
+  };
   writeStore(store);
   res.json({ success: true, entry: fin.dailyAdSpend[date] });
 });
@@ -1048,7 +1069,12 @@ app.post('/api/admin/finance/sync-meta', requireAdmin, async (req, res) => {
   }
 
   dates.forEach(dt => {
-    fin.dailyAdSpend[dt] = dateMap[dt];
+    const prev = fin.dailyAdSpend[dt] || {};
+    fin.dailyAdSpend[dt] = {
+      ...dateMap[dt],
+      tiktokMad: Number(prev.tiktokMad) || 0,
+      note: prev.note || ''
+    };
   });
   fin.lastMetaSync = new Date().toISOString();
   writeStore(store);
