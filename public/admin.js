@@ -159,12 +159,39 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   renderLogin();
 });
 
-let VIEWS_DAYS = 7;
+let VIEWS_FROM = algiersDaysAgo(6);
+let VIEWS_TO = algiersToday();
 
 function renderViewsChartHtml(chartData) {
-  const days = (chartData || []).slice(-VIEWS_DAYS);
+  const days = (chartData || []).filter(d => {
+    if (VIEWS_FROM && d.date < VIEWS_FROM) return false;
+    if (VIEWS_TO && d.date > VIEWS_TO) return false;
+    return true;
+  });
+  const rangeControls = `
+    <div style="background:#faf7f4;border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <span style="font-size:12px;font-weight:800;">📅 الفترة:</span>
+        <label style="font-size:12px;display:flex;align-items:center;gap:4px;">من <input type="date" id="viewsFromInp" value="${VIEWS_FROM}" style="width:auto;padding:4px 7px;" /></label>
+        <label style="font-size:12px;display:flex;align-items:center;gap:4px;">إلى <input type="date" id="viewsToInp" value="${VIEWS_TO}" style="width:auto;padding:4px 7px;" /></label>
+        <button class="btn btn-primary" id="applyViewsRangeBtn" style="padding:5px 10px;font-size:12px;">تطبيق</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-outline views-preset" data-preset="today" style="padding:4px 9px;font-size:12px;">اليوم</button>
+        <button class="btn btn-outline views-preset" data-preset="7d" style="padding:4px 9px;font-size:12px;">آخر 7 أيام</button>
+        <button class="btn btn-outline views-preset" data-preset="all" style="padding:4px 9px;font-size:12px;">الكل (30 يوم)</button>
+      </div>
+    </div>
+  `;
+
   if (!days.length) {
-    return `<div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:20px;text-align:center;color:var(--muted);font-size:13px;">📊 منحنى المشاهدات سيظهر تلقائيًا مع أول الزيارات للمتجر.</div>`;
+    return `
+      <div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:20px;">
+        <strong style="font-size:15px;display:block;margin-bottom:10px;">📊 المشاهدات اليومية</strong>
+        ${rangeControls}
+        <div style="text-align:center;color:var(--muted);font-size:13px;padding:12px;">لا توجد مشاهدات مسجلة في هذه الفترة.</div>
+      </div>
+    `;
   }
   const maxVal = Math.max(1, ...days.map(d => d.views));
   const sumMeta = days.reduce((s, x) => s + Number(x.sources?.meta || 0), 0);
@@ -199,14 +226,7 @@ function renderViewsChartHtml(chartData) {
   return `
     <div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:20px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong style="font-size:15px;">📊 المشاهدات اليومية (آخر ${days.length} يوم)</strong>
-          <select id="viewsDaysFilter" style="width:auto;padding:4px 8px;font-size:12px;font-weight:700;">
-            <option value="7" ${VIEWS_DAYS === 7 ? 'selected' : ''}>آخر أسبوع (7 أيام)</option>
-            <option value="14" ${VIEWS_DAYS === 14 ? 'selected' : ''}>آخر 14 يوم</option>
-            <option value="30" ${VIEWS_DAYS === 30 ? 'selected' : ''}>آخر 30 يوم</option>
-          </select>
-        </div>
+        <strong style="font-size:15px;">📊 المشاهدات اليومية (${VIEWS_FROM || 'البداية'} ← ${VIEWS_TO || 'اليوم'})</strong>
         <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;align-items:center;">
           <span style="background:#dbeafe;color:#1d4ed8;padding:2px 8px;border-radius:999px;font-weight:700;">📘 Meta: ${sumMeta}</span>
           <span style="background:#111827;color:#fff;padding:2px 8px;border-radius:999px;font-weight:700;">🎵 TikTok: ${sumTikTok}</span>
@@ -214,6 +234,7 @@ function renderViewsChartHtml(chartData) {
           <span style="color:var(--muted);">المجموع: ${days.reduce((s, x) => s + x.views, 0)} | الزوار: ${days.reduce((s, x) => s + x.visitors, 0)}</span>
         </div>
       </div>
+      ${rangeControls}
       <div style="display:flex;align-items:flex-end;gap:8px;overflow-x:auto;padding-top:6px;">
         ${bars}
       </div>
@@ -307,13 +328,24 @@ function renderDashboard() {
     <div class="panel" id="tabContent"></div>
   `;
 
-  const vFilter = document.getElementById('viewsDaysFilter');
-  if (vFilter) {
-    vFilter.addEventListener('change', () => {
-      VIEWS_DAYS = Number(vFilter.value) || 7;
+  const applyViewsBtn = document.getElementById('applyViewsRangeBtn');
+  if (applyViewsBtn) {
+    applyViewsBtn.addEventListener('click', () => {
+      VIEWS_FROM = document.getElementById('viewsFromInp').value;
+      VIEWS_TO = document.getElementById('viewsToInp').value;
       renderDashboard();
     });
   }
+  document.querySelectorAll('.views-preset').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const today = algiersToday();
+      const p = btn.dataset.preset;
+      if (p === 'today') { VIEWS_FROM = today; VIEWS_TO = today; }
+      else if (p === '7d') { VIEWS_FROM = algiersDaysAgo(6); VIEWS_TO = today; }
+      else if (p === 'all') { VIEWS_FROM = ''; VIEWS_TO = ''; }
+      renderDashboard();
+    });
+  });
 
   document.querySelectorAll('.tab-btn').forEach(b => {
     b.addEventListener('click', () => {
