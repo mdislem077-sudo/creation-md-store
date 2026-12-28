@@ -736,15 +736,38 @@ function buildAbandonedWaLink(a) {
   return `https://wa.me/${wa}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
+function getOrderSourceInfo(o) {
+  const a = o.attribution || {};
+  const raw = String(a.source || a.utm_source || '').trim().toLowerCase();
+  const campaign = String(a.utm_campaign || '').trim();
+  const content = String(a.utm_content || '').trim();
+  if (raw === 'tiktok' || a.ttclid) {
+    return { key: 'tiktok', badge: '🎵 TikTok', bg: '#111827', color: '#fff', campaign, content };
+  }
+  if (raw === 'meta' || raw === 'facebook' || raw === 'fb' || raw === 'instagram' || raw === 'ig' || a.fbclid) {
+    return { key: 'meta', badge: '📘 Meta', bg: '#dbeafe', color: '#1d4ed8', campaign, content };
+  }
+  if (raw && raw !== 'direct') {
+    return { key: 'other', badge: `🔗 ${raw}`, bg: '#f3e8ff', color: '#7e22ce', campaign, content };
+  }
+  return { key: 'direct', badge: '🌐 مباشر', bg: '#f1f5f9', color: '#475569', campaign, content };
+}
+
 function renderOrdersTab() {
   const el = document.getElementById('tabContent');
   el.innerHTML = `
     <div class="toolbar">
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <input type="text" id="orderSearch" placeholder="بحث بالاسم أو الهاتف أو الكود..." style="width:240px;" />
-        <select id="orderStatusFilter" style="width:180px;">
+        <input type="text" id="orderSearch" placeholder="بحث بالاسم أو الهاتف أو الكود أو الحملة..." style="width:240px;" />
+        <select id="orderStatusFilter" style="width:170px;">
           <option value="">كل الحالات</option>
           ${ORDER_STATUSES.map(s => `<option value="${s.value}">${s.label}</option>`).join('')}
+        </select>
+        <select id="orderSourceFilter" style="width:150px;">
+          <option value="">كل المصادر</option>
+          <option value="meta">📘 Meta</option>
+          <option value="tiktok">🎵 TikTok</option>
+          <option value="direct">🌐 مباشر</option>
         </select>
       </div>
       <a href="/api/admin/orders/export" class="btn btn-primary" style="text-decoration:none;">⬇️ تصدير Excel / CSV</a>
@@ -755,9 +778,12 @@ function renderOrdersTab() {
   function drawTable() {
     const q = document.getElementById('orderSearch').value.trim().toLowerCase();
     const st = document.getElementById('orderStatusFilter').value;
+    const src = document.getElementById('orderSourceFilter').value;
     const list = ADMIN_DATA.orders.filter(o => {
       if (st && o.status !== st) return false;
-      if (q && !`${o.id} ${o.customerName} ${o.phone} ${o.wilayaName}`.toLowerCase().includes(q)) return false;
+      const si = getOrderSourceInfo(o);
+      if (src && si.key !== src) return false;
+      if (q && !`${o.id} ${o.customerName} ${o.phone} ${o.wilayaName} ${si.badge} ${si.campaign} ${si.content}`.toLowerCase().includes(q)) return false;
       return true;
     });
 
@@ -774,6 +800,7 @@ function renderOrdersTab() {
             <th>الزبون والهاتف</th>
             <th>الولاية / التوصيل</th>
             <th>المنتج والمقاس</th>
+            <th>المصدر</th>
             <th>المجموع</th>
             <th>الحالة</th>
             <th>Ecotrack</th>
@@ -781,12 +808,19 @@ function renderOrdersTab() {
           </tr>
         </thead>
         <tbody>
-          ${list.map(o => `
+          ${list.map(o => {
+            const si = getOrderSourceInfo(o);
+            return `
             <tr>
               <td><strong>${o.id}</strong><br><span style="font-size:11px;color:var(--muted);">${new Date(o.createdAt).toLocaleString('fr-FR')}</span></td>
               <td><strong>${o.customerName}</strong><br><a href="tel:${o.phone}" style="color:var(--primary);font-weight:700;">${o.phone}</a><br><a href="${buildOrderWaLink(o)}" target="_blank" style="color:#15803d;font-size:11px;font-weight:800;">💬 واتساب + صورة</a></td>
               <td>${o.wilayaName}${o.commune ? ' - ' + o.commune : ''}<br><span style="font-size:11px;color:var(--muted);">${o.deliveryType === 'office' ? '🏢 للمكتب' : '🏠 للمنزل'} (${o.shippingFee} دج)</span></td>
               <td>${o.productName}<br><span style="font-size:11px;color:var(--muted);">${o.color} | ${o.size} | الكمية: ${o.quantity}</span></td>
+              <td>
+                <span style="display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:800;background:${si.bg};color:${si.color};">${si.badge}</span>
+                ${si.campaign ? `<br><span style="font-size:11px;color:var(--muted);">${si.campaign}</span>` : ''}
+                ${si.content ? `<br><span style="font-size:10px;color:#64748b;">${si.content}</span>` : ''}
+              </td>
               <td><strong>${o.totalPrice} دج</strong></td>
               <td>
                 <div style="display:flex;gap:5px;align-items:center;">
@@ -806,7 +840,8 @@ function renderOrdersTab() {
                 <button class="btn btn-danger del-order" data-id="${o.id}" style="padding:6px 10px;">حذف</button>
               </td>
             </tr>
-          `).join('')}
+          `;
+          }).join('')}
         </tbody>
       </table>
     `;
@@ -879,6 +914,7 @@ function renderOrdersTab() {
 
   document.getElementById('orderSearch').addEventListener('input', drawTable);
   document.getElementById('orderStatusFilter').addEventListener('change', drawTable);
+  document.getElementById('orderSourceFilter').addEventListener('change', drawTable);
   drawTable();
 }
 

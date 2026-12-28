@@ -92,13 +92,59 @@ async function loadStore() {
   if (s.facebookUrl) contactDiv.innerHTML += `<a href="${s.facebookUrl}" target="_blank">📘 صفحة فيسبوك</a>`;
   if (s.instagramUrl) contactDiv.innerHTML += `<a href="${s.instagramUrl}" target="_blank">📸 إنستغرام</a>`;
 
-  initMetaPixel([s.metaPixelId, ...(s.extraPixelIds || [])]);
+function captureAttribution() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const utmSource = (params.get('utm_source') || '').trim().toLowerCase();
+    const utmMedium = (params.get('utm_medium') || '').trim();
+    const utmCampaign = (params.get('utm_campaign') || '').trim();
+    const utmContent = (params.get('utm_content') || '').trim();
+    const fbclid = (params.get('fbclid') || '').trim();
+    const ttclid = (params.get('ttclid') || '').trim();
+    const ref = (document.referrer || '').trim();
+
+    let detectedSource = '';
+    if (utmSource) detectedSource = utmSource;
+    else if (ttclid || /tiktok\.com/i.test(ref)) detectedSource = 'tiktok';
+    else if (fbclid || /(facebook\.com|fb\.com|instagram\.com|l\.instagram\.com|lm\.facebook\.com)/i.test(ref)) detectedSource = 'meta';
+
+    const existing = getAttribution();
+    const hasNewAdParams = !!(utmSource || utmCampaign || utmContent || fbclid || ttclid);
+    if (hasNewAdParams || !existing.source) {
+      const next = {
+        source: detectedSource || existing.source || 'direct',
+        utm_source: utmSource || (hasNewAdParams ? '' : existing.utm_source || ''),
+        utm_medium: utmMedium || (hasNewAdParams ? '' : existing.utm_medium || ''),
+        utm_campaign: utmCampaign || (hasNewAdParams ? '' : existing.utm_campaign || ''),
+        utm_content: utmContent || (hasNewAdParams ? '' : existing.utm_content || ''),
+        fbclid: fbclid || (hasNewAdParams ? '' : existing.fbclid || ''),
+        ttclid: ttclid || (hasNewAdParams ? '' : existing.ttclid || ''),
+        referrer: ref || existing.referrer || '',
+        landingPath: window.location.pathname + window.location.search,
+        capturedAt: new Date().toISOString()
+      };
+      localStorage.setItem('cmd_attr', JSON.stringify(next));
+    }
+  } catch (e) {}
+}
+
+function getAttribution() {
+  try {
+    return JSON.parse(localStorage.getItem('cmd_attr') || '{}') || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+captureAttribution();
+initMetaPixel([s.metaPixelId, ...(s.extraPixelIds || [])]);
   initTikTokPixel(s.tiktokPixelId);
   route();
 }
 
 function navigate(url) {
   history.pushState({}, '', url);
+  captureAttribution();
   window.scrollTo(0, 0);
   route();
 }
@@ -826,7 +872,8 @@ function renderProduct(id) {
           address: document.getElementById('addressInput').value,
           color: colors[selectedColorIdx]?.name || '',
           size: selectedSize,
-          quantity: qty
+          quantity: qty,
+          attribution: getAttribution()
         })
       });
       const data = await res.json();
