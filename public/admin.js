@@ -159,20 +159,37 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   renderLogin();
 });
 
+let VIEWS_DAYS = 7;
+
 function renderViewsChartHtml(chartData) {
-  const days = (chartData || []).slice(-14);
+  const days = (chartData || []).slice(-VIEWS_DAYS);
   if (!days.length) {
     return `<div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:20px;text-align:center;color:var(--muted);font-size:13px;">📊 منحنى المشاهدات سيظهر تلقائيًا مع أول الزيارات للمتجر.</div>`;
   }
   const maxVal = Math.max(1, ...days.map(d => d.views));
+  const sumMeta = days.reduce((s, x) => s + Number(x.sources?.meta || 0), 0);
+  const sumTikTok = days.reduce((s, x) => s + Number(x.sources?.tiktok || 0), 0);
+  const sumDirect = days.reduce((s, x) => s + Math.max(0, Number(x.views || 0) - Number(x.sources?.meta || 0) - Number(x.sources?.tiktok || 0)), 0);
+
   const bars = days.map(d => {
-    const pct = Math.max(6, Math.round((d.views / maxVal) * 100));
+    const total = Number(d.views || 0);
+    const metaV = Number(d.sources?.meta || 0);
+    const ttV = Number(d.sources?.tiktok || 0);
+    const dirV = Math.max(0, total - metaV - ttV);
+    const pct = Math.max(6, Math.round((total / maxVal) * 100));
+    const metaPct = total ? Math.round((metaV / total) * 100) : 0;
+    const ttPct = total ? Math.round((ttV / total) * 100) : 0;
+    const dirPct = Math.max(0, 100 - metaPct - ttPct);
     const shortDate = d.date.slice(5);
     return `
-      <div style="flex:1;min-width:28px;display:flex;flex-direction:column;align-items:center;gap:4px;">
-        <span style="font-size:11px;font-weight:800;color:var(--primary);">${d.views}</span>
-        <div style="width:100%;max-width:34px;height:110px;background:#f3eaf1;border-radius:8px;display:flex;align-items:flex-end;overflow:hidden;">
-          <div style="width:100%;height:${pct}%;background:linear-gradient(180deg,#7c2d69,#5b1e4d);border-radius:8px;" title="${d.date}: ${d.views} مشاهدة / ${d.visitors} زائر"></div>
+      <div style="flex:1;min-width:34px;display:flex;flex-direction:column;align-items:center;gap:4px;">
+        <span style="font-size:11px;font-weight:800;color:var(--primary);">${total}</span>
+        <div style="width:100%;max-width:34px;height:110px;background:#f3eaf1;border-radius:8px;display:flex;align-items:flex-end;overflow:hidden;" title="${d.date}: ${total} مشاهدة (📘 Meta: ${metaV} | 🎵 TikTok: ${ttV} | 🌐 مباشر: ${dirV}) / ${d.visitors} زائر">
+          <div style="width:100%;height:${pct}%;display:flex;flex-direction:column;border-radius:8px;overflow:hidden;">
+            ${dirPct ? `<div style="height:${dirPct}%;background:#7c2d69;"></div>` : ''}
+            ${metaPct ? `<div style="height:${metaPct}%;background:#2563eb;"></div>` : ''}
+            ${ttPct ? `<div style="height:${ttPct}%;background:#111827;"></div>` : ''}
+          </div>
         </div>
         <span style="font-size:10px;color:var(--muted);">${shortDate}</span>
       </div>
@@ -181,9 +198,21 @@ function renderViewsChartHtml(chartData) {
 
   return `
     <div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:20px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <strong style="font-size:15px;">📊 منحنى المشاهدات اليومية في المتجر (آخر ${days.length} يوم)</strong>
-        <span style="font-size:12px;color:var(--muted);">إجمالي المشاهدات: ${days.reduce((s, x) => s + x.views, 0)} | الزوار الفريدون: ${days.reduce((s, x) => s + x.visitors, 0)}</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:15px;">📊 المشاهدات اليومية (آخر ${days.length} يوم)</strong>
+          <select id="viewsDaysFilter" style="width:auto;padding:4px 8px;font-size:12px;font-weight:700;">
+            <option value="7" ${VIEWS_DAYS === 7 ? 'selected' : ''}>آخر أسبوع (7 أيام)</option>
+            <option value="14" ${VIEWS_DAYS === 14 ? 'selected' : ''}>آخر 14 يوم</option>
+            <option value="30" ${VIEWS_DAYS === 30 ? 'selected' : ''}>آخر 30 يوم</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;align-items:center;">
+          <span style="background:#dbeafe;color:#1d4ed8;padding:2px 8px;border-radius:999px;font-weight:700;">📘 Meta: ${sumMeta}</span>
+          <span style="background:#111827;color:#fff;padding:2px 8px;border-radius:999px;font-weight:700;">🎵 TikTok: ${sumTikTok}</span>
+          <span style="background:#f3eaf1;color:var(--primary);padding:2px 8px;border-radius:999px;font-weight:700;">🌐 مباشر: ${sumDirect}</span>
+          <span style="color:var(--muted);">المجموع: ${days.reduce((s, x) => s + x.views, 0)} | الزوار: ${days.reduce((s, x) => s + x.visitors, 0)}</span>
+        </div>
       </div>
       <div style="display:flex;align-items:flex-end;gap:8px;overflow-x:auto;padding-top:6px;">
         ${bars}
@@ -248,11 +277,14 @@ function renderDashboard() {
   const deliveredCount = orders.filter(o => o.status === 'delivered').length;
   const todayStr = new Date().toISOString().slice(0, 10);
   const todayViews = viewsChart.find(v => v.date === todayStr)?.views || 0;
-  const totalViews = viewsChart.reduce((s, v) => s + v.views, 0);
+  const weekSlice = viewsChart.slice(-7);
+  const weekViews = weekSlice.reduce((s, v) => s + v.views, 0);
+  const weekMeta = weekSlice.reduce((s, v) => s + Number(v.sources?.meta || 0), 0);
+  const weekTikTok = weekSlice.reduce((s, v) => s + Number(v.sources?.tiktok || 0), 0);
 
   document.getElementById('adminApp').innerHTML = `
     <div class="stats-grid">
-      <div class="stat-card"><span>مشاهدات اليوم / الإجمالي</span><strong>${todayViews} / ${totalViews}</strong></div>
+      <div class="stat-card"><span>مشاهدات اليوم / آخر أسبوع</span><strong>${todayViews} / ${weekViews}</strong><span style="font-size:11px;color:var(--muted);">📘 ${weekMeta} | 🎵 ${weekTikTok}</span></div>
       <div class="stat-card"><span>إجمالي الطلبيات</span><strong>${orders.length}</strong></div>
       <div class="stat-card"><span>قيد التأكيد</span><strong>${pendingCount}</strong></div>
       <div class="stat-card"><span>مؤكدة / في التوصيل</span><strong>${confirmedCount}</strong></div>
@@ -275,6 +307,14 @@ function renderDashboard() {
     <div class="panel" id="tabContent"></div>
   `;
 
+  const vFilter = document.getElementById('viewsDaysFilter');
+  if (vFilter) {
+    vFilter.addEventListener('change', () => {
+      VIEWS_DAYS = Number(vFilter.value) || 7;
+      renderDashboard();
+    });
+  }
+
   document.querySelectorAll('.tab-btn').forEach(b => {
     b.addEventListener('click', () => {
       ACTIVE_TAB = b.dataset.tab;
@@ -294,17 +334,25 @@ function algiersToday() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date());
 }
 
-let FIN_FROM = '2026-12-15';
+function algiersDaysAgo(days) {
+  const today = algiersToday();
+  const d = new Date(`${today}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+let FIN_FROM = algiersDaysAgo(6);
 let FIN_TO = algiersToday();
 let FIN_DATE_MODE = 'delivered'; // 'delivered' (default) or 'created'
 
 function renderFinanceTab() {
-  const fin = ADMIN_DATA.finance || { usdToDzdRate: 300, returnFeeDzd: 0, metaAdAccountIds: '1158519440343721,598301992643415', productCosts: {}, dailyAdSpend: {}, externalOrders: [] };
+  const fin = ADMIN_DATA.finance || { usdToDzdRate: 300, madToDzdRate: 25, returnFeeDzd: 0, metaAdAccountIds: '1158519440343721,598301992643415', productCosts: {}, dailyAdSpend: {}, externalOrders: [] };
   const storeOrders = ADMIN_DATA.orders || [];
   const extOrders = Array.isArray(fin.externalOrders) ? fin.externalOrders : [];
   const allOrders = [...storeOrders, ...extOrders];
   const products = ADMIN_DATA.products || [];
   const usdRate = Number(fin.usdToDzdRate) || 300;
+  const madRate = Number(fin.madToDzdRate) || 25;
   const retFee = Number(fin.returnFeeDzd) || 0;
   const costs = fin.productCosts || {};
   const spendMap = fin.dailyAdSpend || {};
@@ -344,12 +392,15 @@ function renderFinanceTab() {
   const totalReturnFee = returnedOrders.length * retFee;
 
   const totalAdUsd = spendDates.reduce((s, dt) => s + Number(spendMap[dt]?.usd || 0), 0);
-  const totalAdDzd = Math.round(totalAdUsd * usdRate);
+  const totalTikTokMad = spendDates.reduce((s, dt) => s + Number(spendMap[dt]?.tiktokMad || 0), 0);
+  const totalMetaDzd = Math.round(totalAdUsd * usdRate);
+  const totalTikTokDzd = Math.round(totalTikTokMad * madRate);
+  const totalAdDzd = totalMetaDzd + totalTikTokDzd;
   const netProfit = grossProfitDelivered - totalAdDzd - totalReturnFee;
 
   const decided = deliveredOrders.length + returnedOrders.length;
   const deliveryRateDecided = decided ? Math.round((deliveredOrders.length / decided) * 100) : 0;
-  const cpaDeliveredUsd = deliveredOrders.length ? (totalAdUsd / deliveredOrders.length).toFixed(2) : '0.00';
+  const cpaDeliveredDzd = deliveredOrders.length ? Math.round(totalAdDzd / deliveredOrders.length) : 0;
 
   const allDatesSet = new Set(spendDates);
   orders.forEach(o => {
@@ -367,7 +418,8 @@ function renderFinanceTab() {
     const dayCogs = dayDel.reduce((s, o) => s + (Number(costs[o.productId] || 0) * (Number(o.quantity) || 1)), 0);
     const sp = spendMap[dt];
     const dayUsd = Number(sp?.usd || 0);
-    const dayDzd = Math.round(dayUsd * usdRate);
+    const dayMad = Number(sp?.tiktokMad || 0);
+    const dayDzd = Math.round(dayUsd * usdRate + dayMad * madRate);
     const dayProfit = dayNetRev - dayCogs - dayDzd;
     const accDetails = sp?.accounts && Object.keys(sp.accounts).length
       ? Object.entries(sp.accounts).map(([id, v]) => `${id.slice(-4)}: $${v}`).join(' | ')
@@ -378,7 +430,11 @@ function renderFinanceTab() {
         <td><strong>${dayDel.length}</strong>${dayRet.length ? ` <span style="font-size:11px;color:#b91c1c;">(${dayRet.length} رتور)</span>` : ''}${dayAct.length ? ` <span style="font-size:11px;color:var(--muted);">(${dayAct.length} جارية)</span>` : ''}</td>
         <td>${fmtDzd(dayNetRev)}</td>
         <td>${fmtDzd(dayCogs)}</td>
-        <td>${fmtUsd(dayUsd)} <span style="font-size:11px;color:var(--muted);">(${fmtDzd(dayDzd)})</span>${accDetails ? `<br><span style="font-size:10px;color:var(--muted);" dir="ltr">${accDetails}</span>` : ''}</td>
+        <td>
+          ${dayUsd ? `📘 ${fmtUsd(dayUsd)}` : ''}${dayUsd && dayMad ? ' + ' : ''}${dayMad ? `🎵 <span dir="ltr">${Math.round(dayMad)} MAD</span>` : ''}${!dayUsd && !dayMad ? fmtUsd(0) : ''}
+          <span style="font-size:11px;color:var(--muted);">(${fmtDzd(dayDzd)})</span>
+          ${accDetails ? `<br><span style="font-size:10px;color:var(--muted);" dir="ltr">${accDetails}</span>` : ''}
+        </td>
         <td style="font-weight:800;color:${dayProfit >= 0 ? '#15803d' : '#b91c1c'};">${fmtSignedDzd(dayProfit)}</td>
         <td>${sp ? `<button class="btn btn-danger del-spend" data-date="${dt}" style="padding:4px 8px;font-size:11px;">حذف</button>` : '—'}</td>
       </tr>
@@ -390,7 +446,7 @@ function renderFinanceTab() {
     <div class="toolbar" style="align-items:flex-end;">
       <div>
         <h3 style="margin-bottom:4px;">💰 الأرباح والحسابات الفعلية</h3>
-        <span style="font-size:12px;color:var(--muted);">الدولار: <strong>${usdRate} دج</strong> | الرتور: <strong>${retFee === 0 ? 'باطل (0 دج)' : retFee + ' دج'}</strong> | التوصيل يُخصم لشركة التوصيل عند التسليم</span>
+        <span style="font-size:12px;color:var(--muted);">الدولار: <strong>${usdRate} دج</strong> | الدرهم (MAD): <strong>${madRate} دج</strong> | الرتور: <strong>${retFee === 0 ? 'باطل (0 دج)' : retFee + ' دج'}</strong></span>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary" id="syncEcoStatusBtn" style="background:#0f766e;">🔄 تحديث Ecotrack</button>
@@ -436,9 +492,9 @@ function renderFinanceTab() {
         <span style="font-size:11px;color:var(--muted);">رأس المال: ${fmtDzd(totalCogs)} | التوصيل: ${fmtDzd(courierShipping)}</span>
       </div>
       <div class="stat-card">
-        <span>مصروف الإعلانات</span>
-        <strong>${fmtUsd(totalAdUsd)}</strong>
-        <span style="font-size:11px;color:var(--muted);">${fmtDzd(totalAdDzd)} | تكلفة المستلم: ${fmtUsd(cpaDeliveredUsd)}</span>
+        <span>مصروف الإعلانات (Meta + TikTok)</span>
+        <strong>${fmtDzd(totalAdDzd)}</strong>
+        <span style="font-size:11px;color:var(--muted);">📘 ${fmtUsd(totalAdUsd)} | 🎵 ${Math.round(totalTikTokMad)} MAD | تكلفة المستلم: ${fmtDzd(cpaDeliveredDzd)}</span>
       </div>
     </div>
 
@@ -500,20 +556,22 @@ function renderFinanceTab() {
       <summary style="cursor:pointer;font-weight:800;font-size:14px;">⚙️ إدارة المصروف اليومي وتكلفة الجبب وإعدادات Meta API</summary>
       <div class="grid-2" style="margin-top:12px;">
         <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px;">
-          <h4 style="margin-bottom:8px;font-size:14px;">➕ تسجيل / تعديل مصروف الإعلانات يدوياً</h4>
+          <h4 style="margin-bottom:8px;font-size:14px;">➕ تسجيل / تعديل مصروف الإعلانات (Meta و TikTok)</h4>
+          <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">التاريخ</label><input type="date" id="finSpendDate" value="${algiersToday()}" /></div>
           <div class="grid-2" style="margin-bottom:8px;">
-            <div><label style="font-size:12px;font-weight:700;">التاريخ</label><input type="date" id="finSpendDate" value="${algiersToday()}" /></div>
-            <div><label style="font-size:12px;font-weight:700;">المصروف بالدولار ($)</label><input type="text" inputmode="decimal" id="finSpendUsd" placeholder="مثال: 6.50" /></div>
+            <div><label style="font-size:12px;font-weight:700;">📘 Meta ($)</label><input type="text" inputmode="decimal" id="finSpendUsd" placeholder="اتركه فارغاً للحفظ فقط لـ TikTok" /></div>
+            <div><label style="font-size:12px;font-weight:700;">🎵 TikTok (MAD)</label><input type="text" inputmode="decimal" id="finSpendTikTokMad" placeholder="مثال: 200" /></div>
           </div>
-          <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">ملاحظة</label><input id="finSpendNote" placeholder="مثال: creation md + oussama" /></div>
+          <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">ملاحظة</label><input id="finSpendNote" placeholder="مثال: TikTok 200 MAD + Meta" /></div>
           <button class="btn btn-primary" id="saveManualSpendBtn" style="width:100%;">حفظ مصروف اليوم</button>
         </div>
 
         <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px;">
-          <h4 style="margin-bottom:8px;font-size:14px;">⚙️ سعر الدولار و Meta Token</h4>
-          <div class="grid-2" style="margin-bottom:8px;">
-            <div><label style="font-size:12px;font-weight:700;">سعر الدولار (دج)</label><input type="number" id="finUsdRate" value="${usdRate}" /></div>
-            <div><label style="font-size:12px;font-weight:700;">تكلفة الرتور (دج)</label><input type="number" id="finRetFee" value="${retFee}" /></div>
+          <h4 style="margin-bottom:8px;font-size:14px;">⚙️ أسعار الصرف و Meta Token</h4>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px;">
+            <div><label style="font-size:12px;font-weight:700;">الدولار (دج)</label><input type="number" id="finUsdRate" value="${usdRate}" /></div>
+            <div><label style="font-size:12px;font-weight:700;">الدرهم MAD (دج)</label><input type="number" id="finMadRate" value="${madRate}" /></div>
+            <div><label style="font-size:12px;font-weight:700;">الرتور (دج)</label><input type="number" id="finRetFee" value="${retFee}" /></div>
           </div>
           <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">الحسابان الإعلانيان</label><input id="finAdAccounts" value="${fin.metaAdAccountIds || '1158519440343721,598301992643415'}" /></div>
           <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">Meta Ads Token (${fin.metaAdsTokenConfigured ? '✅ مفعّل' : 'غير مضاف — ads_read'})</label><input type="password" id="finMetaToken" placeholder="EAA..." /></div>
@@ -614,15 +672,26 @@ function renderFinanceTab() {
   document.getElementById('saveManualSpendBtn').addEventListener('click', async () => {
     const date = document.getElementById('finSpendDate').value;
     const rawUsd = String(document.getElementById('finSpendUsd').value || '').trim().replace(',', '.');
-    const usd = Number(rawUsd);
+    const rawMad = String(document.getElementById('finSpendTikTokMad').value || '').trim().replace(',', '.');
     const note = document.getElementById('finSpendNote').value;
     if (!date) { showMsg('❌ يرجى اختيار التاريخ', true); return; }
-    if (rawUsd === '' || !Number.isFinite(usd) || usd < 0) { showMsg('❌ يرجى إدخال مبلغ صحيح بالدولار (مثال: 6.50)', true); return; }
+    if (rawUsd === '' && rawMad === '') { showMsg('❌ يرجى إدخال مصروف Meta ($) أو TikTok (MAD)', true); return; }
+    const payload = { date, note };
+    if (rawUsd !== '') {
+      const usd = Number(rawUsd);
+      if (!Number.isFinite(usd) || usd < 0) { showMsg('❌ مبلغ Meta غير صحيح', true); return; }
+      payload.usd = usd;
+    }
+    if (rawMad !== '') {
+      const mad = Number(rawMad);
+      if (!Number.isFinite(mad) || mad < 0) { showMsg('❌ مبلغ TikTok (MAD) غير صحيح', true); return; }
+      payload.tiktokMad = mad;
+    }
     try {
       const r = await fetch('/api/admin/finance/ad-spend', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, usd, note })
+        body: JSON.stringify(payload)
       });
       const d = await r.json();
       if (!r.ok) { showMsg(`❌ ${d.error || 'خطأ'}`, true); return; }
@@ -632,7 +701,7 @@ function renderFinanceTab() {
       ACTIVE_TAB = 'finance';
       renderDashboard();
       const m = document.getElementById('finSyncMsg');
-      if (m) { m.style.color = '#15803d'; m.textContent = `✅ تم حفظ مصروف ${date}: $${usd.toFixed(2)}`; }
+      if (m) { m.style.color = '#15803d'; m.textContent = `✅ تم حفظ مصروف ${date}: $${Number(d.entry?.usd || 0).toFixed(2)} + ${Math.round(Number(d.entry?.tiktokMad || 0))} MAD`; }
     } catch {
       showMsg('❌ تعذر الاتصال بالخادم أثناء حفظ المصروف', true);
     }
@@ -653,6 +722,7 @@ function renderFinanceTab() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         usdToDzdRate: Number(document.getElementById('finUsdRate').value),
+        madToDzdRate: Number(document.getElementById('finMadRate').value),
         returnFeeDzd: Number(document.getElementById('finRetFee').value),
         metaAdAccountIds: document.getElementById('finAdAccounts').value,
         metaAdsToken: document.getElementById('finMetaToken').value

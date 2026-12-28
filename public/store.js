@@ -168,10 +168,11 @@ function getVisitorId() {
 }
 
 function recordSiteView() {
+  const attr = getAttribution();
   fetch('/api/track-view', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ visitorId: getVisitorId() })
+    body: JSON.stringify({ visitorId: getVisitorId(), source: attr.source || 'direct' })
   }).catch(() => {});
 }
 
