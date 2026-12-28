@@ -283,6 +283,7 @@ app.get('/api/store', (req, res) => {
       instagramUrl: store.settings.instagramUrl,
       metaPixelId: store.settings.metaPixelId,
       extraPixelIds: getPixelTargets(store).slice(1).map(x => x.pixelId),
+      tiktokPixelId: store.settings.tiktokPixelId !== undefined ? store.settings.tiktokPixelId : (process.env.TIKTOK_PIXEL_ID || 'DCPB85BC77U2DH3IA89G').trim(),
       promoBanner: store.settings.promoBanner
     },
     products: store.products.filter(p => p.active !== false),
@@ -1417,7 +1418,7 @@ app.post('/api/admin/wilayas/sync-ecotrack', requireAdmin, async (req, res) => {
 app.put('/api/admin/settings', requireAdmin, (req, res) => {
   const store = readStore();
   const s = req.body;
-  const fields = ['storeName', 'heroTitle', 'heroSubtitle', 'guaranteeBadge', 'phone', 'whatsapp', 'facebookUrl', 'instagramUrl', 'metaPixelId', 'promoBanner', 'ecotrackUrl', 'telegramChatId'];
+  const fields = ['storeName', 'heroTitle', 'heroSubtitle', 'guaranteeBadge', 'phone', 'whatsapp', 'facebookUrl', 'instagramUrl', 'metaPixelId', 'tiktokPixelId', 'promoBanner', 'ecotrackUrl', 'telegramChatId'];
   fields.forEach(f => {
     if (s[f] !== undefined) store.settings[f] = String(s[f]).trim();
   });
