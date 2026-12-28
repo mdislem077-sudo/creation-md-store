@@ -1,5 +1,6 @@
 let STORE_DATA = null;
 let pixelInitialized = false;
+let ttPixelInitialized = false;
 
 function initMetaPixel(pixelIds) {
   const ids = (Array.isArray(pixelIds) ? pixelIds : [pixelIds]).map(x => String(x || '').trim()).filter(Boolean);
@@ -13,10 +14,44 @@ function initMetaPixel(pixelIds) {
   ids.forEach(id => window.fbq('init', id));
 }
 
+function initTikTokPixel(pixelId) {
+  const id = String(pixelId || '').trim();
+  if (!id || ttPixelInitialized) return;
+  ttPixelInitialized = true;
+  !function (w, d, t) {
+    w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"];ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e};ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js",o=n&&n.partner;ttq._i=ttq._i||{};ttq._i[e]=[];ttq._i[e]._u=r;ttq._t=ttq._t||{};ttq._t[e]=+new Date;ttq._o=ttq._o||{};ttq._o[e]=n||{};var n2=document.createElement("script");n2.type="text/javascript";n2.async=!0;n2.src=r+"?sdkid="+e+"&lib="+t;var s=document.getElementsByTagName("script")[0];s.parentNode.insertBefore(n2,s)};
+    ttq.load(id);
+  }(window, document, 'ttq');
+}
+
 function trackPixel(event, params, eventId) {
   const eid = eventId || ('evt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
   if (typeof window.fbq === 'function') {
     window.fbq('track', event, params || {}, { eventID: eid });
+  }
+  if (ttPixelInitialized && window.ttq) {
+    const ttMap = {
+      PageView: 'PageView',
+      ViewContent: 'ViewContent',
+      AddToCart: 'AddToCart',
+      InitiateCheckout: 'InitiateCheckout',
+      Purchase: 'CompletePayment'
+    };
+    const ttEv = ttMap[event];
+    if (ttEv === 'PageView') {
+      window.ttq.page();
+    } else if (ttEv) {
+      const p = params || {};
+      const ttData = {
+        content_type: 'product',
+        currency: p.currency || 'DZD',
+        value: Number(p.value) || 0
+      };
+      if (Array.isArray(p.content_ids) && p.content_ids.length) ttData.content_id = String(p.content_ids[0]);
+      if (p.content_name) ttData.content_name = p.content_name;
+      if (p.num_items) ttData.quantity = Number(p.num_items) || 1;
+      window.ttq.track(ttEv, ttData);
+    }
   }
   if (event !== 'Purchase') {
     fetch('/api/capi', {
@@ -58,6 +93,7 @@ async function loadStore() {
   if (s.instagramUrl) contactDiv.innerHTML += `<a href="${s.instagramUrl}" target="_blank">📸 إنستغرام</a>`;
 
   initMetaPixel([s.metaPixelId, ...(s.extraPixelIds || [])]);
+  initTikTokPixel(s.tiktokPixelId);
   route();
 }
 

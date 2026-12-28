@@ -1555,6 +1555,7 @@ function renderSettingsTab() {
     <form id="settingsForm" class="grid-2">
       <div><label>اسم المتجر</label><input id="sName" value="${s.storeName || ''}" /></div>
       <div><label>Meta Pixel ID</label><input id="sPixel" value="${s.metaPixelId || ''}" placeholder="1454649836744235" /></div>
+      <div><label>TikTok Pixel ID</label><input id="sTtPixel" value="${s.tiktokPixelId ?? 'DCPB85BC77U2DH3IA89G'}" placeholder="DCPB85BC77U2DH3IA89G" /></div>
       <div><label>العنوان الرئيسي (Hero)</label><input id="sHeroTitle" value="${s.heroTitle || ''}" /></div>
       <div><label>الوصف الفرعي (Hero)</label><input id="sHeroSub" value="${s.heroSubtitle || ''}" /></div>
       <div><label>شريط الإعلان العلوي</label><input id="sPromo" value="${s.promoBanner || ''}" /></div>
@@ -1582,6 +1583,7 @@ function renderSettingsTab() {
       body: JSON.stringify({
         storeName: document.getElementById('sName').value,
         metaPixelId: document.getElementById('sPixel').value,
+        tiktokPixelId: document.getElementById('sTtPixel').value,
         heroTitle: document.getElementById('sHeroTitle').value,
         heroSubtitle: document.getElementById('sHeroSub').value,
         promoBanner: document.getElementById('sPromo').value,
