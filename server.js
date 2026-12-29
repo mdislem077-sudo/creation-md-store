@@ -687,6 +687,7 @@ function getFinanceState(store) {
   if (f.madToDzdRate === undefined || f.madToDzdRate === null || f.madToDzdRate === '') f.madToDzdRate = 25;
   if (f.returnFeeDzd === undefined || f.returnFeeDzd === null || f.returnFeeDzd === '') f.returnFeeDzd = 0;
   if (!f.metaAdAccountIds) f.metaAdAccountIds = '1158519440343721,598301992643415';
+  if (!f.tiktokAdAccountId) f.tiktokAdAccountId = '7706177829976866817';
   if (!f.productCosts || typeof f.productCosts !== 'object') f.productCosts = {};
   if (!f.dailyAdSpend || typeof f.dailyAdSpend !== 'object') f.dailyAdSpend = {};
   if (!Array.isArray(f.externalOrders)) f.externalOrders = [];
@@ -738,6 +739,7 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
     sources: store.dailyViews[date].sources || { meta: 0, tiktok: 0, direct: 0 }
   }));
   const metaAdsTokenConfigured = Boolean((process.env.META_ADS_TOKEN || fin.metaAdsToken || '').trim());
+  const tiktokAdsTokenConfigured = Boolean((process.env.TIKTOK_ADS_TOKEN || fin.tiktokAdsToken || '').trim());
   res.json({
     settings: {
       ...store.settings,
@@ -753,11 +755,14 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
       returnFeeDzd: Number(fin.returnFeeDzd) || 0,
       metaAdAccountIds: fin.metaAdAccountIds,
       metaAdsTokenConfigured,
+      tiktokAdAccountId: fin.tiktokAdAccountId || '7706177829976866817',
+      tiktokAdsTokenConfigured,
       productCosts: fin.productCosts,
       dailyAdSpend: fin.dailyAdSpend,
       externalOrders: fin.externalOrders || [],
       lastEcotrackSync: fin.lastEcotrackSync || null,
-      lastMetaSync: fin.lastMetaSync || null
+      lastMetaSync: fin.lastMetaSync || null,
+      lastTikTokSync: fin.lastTikTokSync || null
     },
     products: store.products,
     orders: store.orders,
@@ -778,6 +783,10 @@ app.put('/api/admin/finance/settings', requireAdmin, (req, res) => {
   if (b.metaAdAccountIds !== undefined) fin.metaAdAccountIds = String(b.metaAdAccountIds).trim();
   if (b.metaAdsToken !== undefined && String(b.metaAdsToken).trim() !== '') {
     fin.metaAdsToken = String(b.metaAdsToken).trim();
+  }
+  if (b.tiktokAdAccountId !== undefined) fin.tiktokAdAccountId = String(b.tiktokAdAccountId).trim();
+  if (b.tiktokAdsToken !== undefined && String(b.tiktokAdsToken).trim() !== '') {
+    fin.tiktokAdsToken = String(b.tiktokAdsToken).trim();
   }
   if (b.productCosts && typeof b.productCosts === 'object') {
     const cleaned = {};
@@ -1086,6 +1095,64 @@ app.post('/api/admin/finance/sync-meta', requireAdmin, async (req, res) => {
     errors,
     lastMetaSync: fin.lastMetaSync
   });
+});
+
+app.post('/api/admin/finance/sync-tiktok', requireAdmin, async (req, res) => {
+  const store = readStore();
+  const fin = getFinanceState(store);
+  const token = (process.env.TIKTOK_ADS_TOKEN || fin.tiktokAdsToken || '').trim();
+  const advId = String(fin.tiktokAdAccountId || '7706177829976866817').trim();
+  if (!token) {
+    return res.status(400).json({
+      error: 'يرجى إضافة TikTok Ads Token في إعدادات الحسابات المالية أو في Render كمتغير TIKTOK_ADS_TOKEN.'
+    });
+  }
+
+  const todayDz = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date());
+  const sinceDate = new Date(`${todayDz}T12:00:00Z`);
+  sinceDate.setUTCDate(sinceDate.getUTCDate() - 30);
+  const sinceDz = sinceDate.toISOString().slice(0, 10);
+
+  const params = new URLSearchParams({
+    advertiser_id: advId,
+    report_type: 'BASIC',
+    data_level: 'AUCTION_ADVERTISER',
+    dimensions: JSON.stringify(['stat_time_day']),
+    metrics: JSON.stringify(['spend']),
+    start_date: sinceDz,
+    end_date: todayDz,
+    page_size: '60'
+  });
+
+  try {
+    const apiUrl = `https://business-api.tiktok.com/open_api/v1.3/report/integrated/get/?${params.toString()}`;
+    const r = await fetch(apiUrl, { headers: { 'Access-Token': token } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.code !== 0) {
+      return res.status(400).json({ error: `تعذر جلب البيانات من TikTok: ${d.message || r.status}` });
+    }
+    const rows = Array.isArray(d.data?.list) ? d.data.list : [];
+    let daysSynced = 0;
+    rows.forEach(row => {
+      const dt = String(row.dimensions?.stat_time_day || '').slice(0, 10);
+      const spend = Number(row.metrics?.spend) || 0;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) return;
+      const prev = fin.dailyAdSpend[dt] || {};
+      fin.dailyAdSpend[dt] = {
+        usd: Number(prev.usd) || 0,
+        tiktokMad: Number(spend.toFixed(2)),
+        source: prev.source === 'meta' ? 'meta+tiktok' : 'tiktok',
+        note: prev.note || '',
+        accounts: prev.accounts || {}
+      };
+      daysSynced += 1;
+    });
+    fin.lastTikTokSync = new Date().toISOString();
+    writeStore(store);
+    res.json({ success: true, daysSynced, lastTikTokSync: fin.lastTikTokSync });
+  } catch (err) {
+    res.status(500).json({ error: `خطأ في الاتصال بـ TikTok API: ${err.message}` });
+  }
 });
 
 app.post('/api/admin/telegram/test', requireAdmin, async (req, res) => {
