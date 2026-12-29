@@ -531,6 +531,16 @@ function renderFinanceTab() {
       </div>
     </div>
 
+    <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <strong style="font-size:13px;">🎵 إدخال مصروف TikTok (MAD):</strong>
+        <input type="date" id="quickTtDate" value="${algiersToday()}" style="width:auto;padding:5px 8px;" />
+        <input type="text" inputmode="decimal" id="quickTtMad" placeholder="مثال: 100.04" style="width:130px;padding:5px 8px;" />
+        <button class="btn btn-primary" id="saveQuickTtBtn" style="background:#111827;padding:6px 14px;">💾 حفظ TikTok</button>
+      </div>
+      <span style="font-size:11px;color:var(--muted);">يتسجل بالـ MAD ويتحسب مع مصروف Meta تلقائياً (1 MAD = ${madRate} دج)</span>
+    </div>
+
     <h4 style="margin-bottom:8px;">📅 التفصيل اليومي (${FIN_FROM || 'البداية'} ← ${FIN_TO || 'اليوم'})</h4>
     ${allDates.length ? `
       <table>
@@ -723,6 +733,32 @@ function renderFinanceTab() {
     } catch {
       showMsg('❌ تعذر الاتصال بالخادم', true);
       btn.disabled = false;
+    }
+  });
+
+  document.getElementById('saveQuickTtBtn').addEventListener('click', async () => {
+    const date = document.getElementById('quickTtDate').value;
+    const rawMad = String(document.getElementById('quickTtMad').value || '').trim().replace(',', '.');
+    const mad = Number(rawMad);
+    if (!date) { showMsg('❌ يرجى اختيار التاريخ', true); return; }
+    if (rawMad === '' || !Number.isFinite(mad) || mad < 0) { showMsg('❌ يرجى إدخال مبلغ صحيح بالـ MAD (مثال: 100.04)', true); return; }
+    try {
+      const r = await fetch('/api/admin/finance/ad-spend', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, tiktokMad: mad })
+      });
+      const d = await r.json();
+      if (!r.ok) { showMsg(`❌ ${d.error || 'خطأ'}`, true); return; }
+      if (FIN_TO && date > FIN_TO) FIN_TO = date;
+      if (FIN_FROM && date < FIN_FROM) FIN_FROM = date;
+      await initAdmin();
+      ACTIVE_TAB = 'finance';
+      renderDashboard();
+      const m = document.getElementById('finSyncMsg');
+      if (m) { m.style.color = '#15803d'; m.textContent = `✅ تم حفظ مصروف TikTok ليوم ${date}: ${mad} MAD`; }
+    } catch {
+      showMsg('❌ تعذر الاتصال بالخادم', true);
     }
   });
 
