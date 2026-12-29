@@ -483,6 +483,7 @@ function renderFinanceTab() {
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary" id="syncEcoStatusBtn" style="background:#0f766e;">🔄 تحديث Ecotrack</button>
         <button class="btn btn-primary" id="syncMetaSpendBtn">📡 جلب مصروف Meta</button>
+        <button class="btn btn-primary" id="syncTikTokSpendBtn" style="background:#111827;">🎵 جلب مصروف TikTok</button>
       </div>
     </div>
 
@@ -605,8 +606,12 @@ function renderFinanceTab() {
             <div><label style="font-size:12px;font-weight:700;">الدرهم MAD (دج)</label><input type="number" id="finMadRate" value="${madRate}" /></div>
             <div><label style="font-size:12px;font-weight:700;">الرتور (دج)</label><input type="number" id="finRetFee" value="${retFee}" /></div>
           </div>
-          <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">الحسابان الإعلانيان</label><input id="finAdAccounts" value="${fin.metaAdAccountIds || '1158519440343721,598301992643415'}" /></div>
+          <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">الحسابان الإعلانيان (Meta)</label><input id="finAdAccounts" value="${fin.metaAdAccountIds || '1158519440343721,598301992643415'}" /></div>
           <div style="margin-bottom:8px;"><label style="font-size:12px;font-weight:700;">Meta Ads Token (${fin.metaAdsTokenConfigured ? '✅ مفعّل' : 'غير مضاف — ads_read'})</label><input type="password" id="finMetaToken" placeholder="EAA..." /></div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <div><label style="font-size:12px;font-weight:700;">TikTok Advertiser ID</label><input id="finTikTokAdvId" value="${fin.tiktokAdAccountId || '7706177829976866817'}" /></div>
+            <div><label style="font-size:12px;font-weight:700;">TikTok Token (${fin.tiktokAdsTokenConfigured ? '✅ مفعّل' : 'غير مضاف'})</label><input type="password" id="finTikTokToken" placeholder="Access-Token..." /></div>
+          </div>
           <button class="btn btn-outline" id="saveFinSettingsBtn" style="width:100%;font-weight:800;">حفظ الإعدادات</button>
         </div>
       </div>
@@ -627,7 +632,8 @@ function renderFinanceTab() {
 
     <div style="font-size:11px;color:var(--muted);margin-top:10px;">
       آخر مزامنة Ecotrack: ${fin.lastEcotrackSync ? new Date(fin.lastEcotrackSync).toLocaleString('fr-FR') : 'لم تتم بعد'} |
-      آخر مزامنة Meta Ads: ${fin.lastMetaSync ? new Date(fin.lastMetaSync).toLocaleString('fr-FR') : 'لم تتم بعد'}
+      آخر مزامنة Meta Ads: ${fin.lastMetaSync ? new Date(fin.lastMetaSync).toLocaleString('fr-FR') : 'لم تتم بعد'} |
+      آخر مزامنة TikTok Ads: ${fin.lastTikTokSync ? new Date(fin.lastTikTokSync).toLocaleString('fr-FR') : 'لم تتم بعد'}
     </div>
   `;
 
@@ -701,6 +707,25 @@ function renderFinanceTab() {
     }
   });
 
+  document.getElementById('syncTikTokSpendBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('syncTikTokSpendBtn');
+    btn.disabled = true;
+    showMsg('⏳ جاري جلب مصروف الإعلانات من TikTok...', false);
+    try {
+      const r = await fetch('/api/admin/finance/sync-tiktok', { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok) { showMsg(`❌ ${d.error || 'فشلت المزامنة'}`, true); btn.disabled = false; return; }
+      await initAdmin();
+      ACTIVE_TAB = 'finance';
+      renderDashboard();
+      const m = document.getElementById('finSyncMsg');
+      if (m) { m.style.color = '#15803d'; m.textContent = `✅ تم جلب مصروف ${d.daysSynced} يوم من TikTok Ads`; }
+    } catch {
+      showMsg('❌ تعذر الاتصال بالخادم', true);
+      btn.disabled = false;
+    }
+  });
+
   document.getElementById('saveManualSpendBtn').addEventListener('click', async () => {
     const date = document.getElementById('finSpendDate').value;
     const rawUsd = String(document.getElementById('finSpendUsd').value || '').trim().replace(',', '.');
@@ -757,7 +782,9 @@ function renderFinanceTab() {
         madToDzdRate: Number(document.getElementById('finMadRate').value),
         returnFeeDzd: Number(document.getElementById('finRetFee').value),
         metaAdAccountIds: document.getElementById('finAdAccounts').value,
-        metaAdsToken: document.getElementById('finMetaToken').value
+        metaAdsToken: document.getElementById('finMetaToken').value,
+        tiktokAdAccountId: document.getElementById('finTikTokAdvId').value,
+        tiktokAdsToken: document.getElementById('finTikTokToken').value
       })
     });
     if (r.ok) {
