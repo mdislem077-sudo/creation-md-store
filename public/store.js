@@ -75,23 +75,6 @@ const STATUS_LABELS = {
   cancelled: 'ملغاة'
 };
 
-async function loadStore() {
-  const res = await fetch('/api/store');
-  STORE_DATA = await res.json();
-  const s = STORE_DATA.settings;
-
-  document.title = `${s.storeName} — متجر الجبب النسائية`;
-  document.getElementById('brandName').textContent = s.storeName;
-  document.getElementById('footerBrand').textContent = s.storeName;
-  document.getElementById('promoBar').textContent = s.promoBanner || '';
-
-  const contactDiv = document.getElementById('footerContact');
-  contactDiv.innerHTML = '<h4>تواصل معنا</h4>';
-  if (s.phone) contactDiv.innerHTML += `<a href="tel:${s.phone}">📞 الهاتف: ${s.phone}</a>`;
-  if (s.whatsapp) contactDiv.innerHTML += `<a href="https://wa.me/${s.whatsapp}" target="_blank">💬 واتساب مباشر</a>`;
-  if (s.facebookUrl) contactDiv.innerHTML += `<a href="${s.facebookUrl}" target="_blank">📘 صفحة فيسبوك</a>`;
-  if (s.instagramUrl) contactDiv.innerHTML += `<a href="${s.instagramUrl}" target="_blank">📸 إنستغرام</a>`;
-
 function captureAttribution() {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -137,7 +120,26 @@ function getAttribution() {
 }
 
 captureAttribution();
-initMetaPixel([s.metaPixelId, ...(s.extraPixelIds || [])]);
+
+async function loadStore() {
+  const res = await fetch('/api/store');
+  STORE_DATA = await res.json();
+  const s = STORE_DATA.settings;
+
+  document.title = `${s.storeName} — متجر الجبب النسائية`;
+  document.getElementById('brandName').textContent = s.storeName;
+  document.getElementById('footerBrand').textContent = s.storeName;
+  document.getElementById('promoBar').textContent = s.promoBanner || '';
+
+  const contactDiv = document.getElementById('footerContact');
+  contactDiv.innerHTML = '<h4>تواصل معنا</h4>';
+  if (s.phone) contactDiv.innerHTML += `<a href="tel:${s.phone}">📞 الهاتف: ${s.phone}</a>`;
+  if (s.whatsapp) contactDiv.innerHTML += `<a href="https://wa.me/${s.whatsapp}" target="_blank">💬 واتساب مباشر</a>`;
+  if (s.facebookUrl) contactDiv.innerHTML += `<a href="${s.facebookUrl}" target="_blank">📘 صفحة فيسبوك</a>`;
+  if (s.instagramUrl) contactDiv.innerHTML += `<a href="${s.instagramUrl}" target="_blank">📸 إنستغرام</a>`;
+
+  captureAttribution();
+  initMetaPixel([s.metaPixelId, ...(s.extraPixelIds || [])]);
   initTikTokPixel(s.tiktokPixelId);
   route();
 }
