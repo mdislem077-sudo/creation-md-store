@@ -355,11 +355,18 @@ function renderProduct(id) {
 
       <div class="detail-card">
         <h1 class="detail-title">${product.name}</h1>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-2px 0 8px;font-size:13px;">
+          <span style="color:#f59e0b;font-weight:800;">★★★★★ <span style="color:#1e293b;">4.7 / 5</span></span>
+          <span style="color:var(--muted);font-size:12px;">(+142 زبونة راضية)</span>
+        </div>
         ${product.fabric ? `<div class="detail-fabric">✨ ${product.fabric}</div>` : ''}
-        <div class="price-row" style="margin-bottom:10px;">
+        <div class="price-row" style="margin-bottom:8px;">
           <span class="price-now" style="font-size:24px;">${product.price} دج</span>
           ${product.oldPrice ? `<span class="price-old">${product.oldPrice} دج</span>` : ''}
           ${discount ? `<span class="badge-discount" style="position:static;">خصم ${discount}%</span>` : ''}
+        </div>
+        <div style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:10px;padding:7px 11px;font-size:12px;font-weight:800;margin-bottom:10px;display:inline-flex;align-items:center;gap:6px;">
+          🔥 عرض خاص — كمية محدودة متوفرة من هذا الموديل
         </div>
         ${product.description ? `<p class="detail-desc">${product.description}</p>` : ''}
 
@@ -426,6 +433,18 @@ function renderProduct(id) {
             <button type="button" class="pill-btn ${idx === 0 ? 'active' : ''}" data-size="${s}">${s}</button>
           `).join('')}
         </div>
+        ${(product.sizes || []).some(s => /^(38|40|42|44|46|48|50|52|54|56|58)$/.test(String(s).trim())) ? `
+          <details style="margin:6px 0 12px;background:#faf7f4;border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:12px;">
+            <summary style="cursor:pointer;font-weight:800;color:var(--primary);">📏 دليل المقاسات التقريبي بالوزن (اضغطي للعرض)</summary>
+            <div style="margin-top:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:5px;color:#334155;">
+              <div><strong>38–40:</strong> 50 – 60 كغ</div>
+              <div><strong>42–44:</strong> 60 – 72 كغ</div>
+              <div><strong>46–48:</strong> 72 – 85 كغ</div>
+              <div><strong>50–52:</strong> 85 – 98 كغ</div>
+              <div><strong>54–58:</strong> 98 – 115 كغ</div>
+            </div>
+          </details>
+        ` : ''}
 
         <div class="order-box" id="orderBox">
           <h3>اطلب الآن (الدفع عند الاستلام)</h3>
