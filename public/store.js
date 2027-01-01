@@ -398,7 +398,7 @@ function renderProduct(id) {
             <ul>
               <li>✅ طرز النجمات الذهبي المتقن على الصدر والأكمام + شوشة ذهبية أنيقة</li>
               <li>✅ قطيفة رويال أصلية ثقيلة ودافئة — ما تشفش وتدوم مع الغسيل</li>
-              <li>✅ مقاسات كبيرة ووافية من <strong>40 حتى 60</strong> تلبس براحة وأناقة</li>
+              <li>✅ مقاسات كبيرة ووافية من <strong>40 حتى 62</strong> تلبس براحة وأناقة</li>
               <li>✅ متوفرة بـ 6 ألوان ملكية والبيع بالضمان (فتحي قبل الدفع 🛡️)</li>
             </ul>
           </div>
@@ -433,7 +433,7 @@ function renderProduct(id) {
             <button type="button" class="pill-btn ${idx === 0 ? 'active' : ''}" data-size="${s}">${s}</button>
           `).join('')}
         </div>
-        ${(product.sizes || []).some(s => /^(38|40|42|44|46|48|50|52|54|56|58|60)$/.test(String(s).trim())) ? `
+        ${(product.sizes || []).some(s => /^(38|40|42|44|46|48|50|52|54|56|58|60|62)$/.test(String(s).trim())) ? `
           <details style="margin:6px 0 12px;background:#faf7f4;border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:12px;">
             <summary style="cursor:pointer;font-weight:800;color:var(--primary);">📏 دليل المقاسات التقريبي بالوزن (اضغطي للعرض)</summary>
             <div style="margin-top:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:5px;color:#334155;">
@@ -441,7 +441,7 @@ function renderProduct(id) {
               <div><strong>42–44:</strong> 60 – 72 كغ</div>
               <div><strong>46–48:</strong> 72 – 85 كغ</div>
               <div><strong>50–52:</strong> 85 – 98 كغ</div>
-              <div><strong>54–60:</strong> 98 – 125 كغ</div>
+              <div><strong>54–62:</strong> 98 – 130 كغ</div>
             </div>
           </details>
         ` : ''}
