@@ -983,6 +983,13 @@ app.post('/api/admin/ecotrack/sync', requireAdmin, async (req, res) => {
         order.ecotrackReturned = true;
         updated++;
       }
+      const isRetourPret = /retour[\s_]*(pr[eê]t|remis|recup|récup|vendeur)|pr[eê]t[\s_]*pour[\s_]*retour/i.test(String(remote.status || ''));
+      if (isRetourPret && order.stockDeducted && !order.returnRestockedAt) {
+        const prod = store.products.find(p => String(p.id) === String(order.productId));
+        adjustProductStock(prod, order.color, order.size, Number(order.quantity) || 1);
+        order.stockDeducted = false;
+        order.returnRestockedAt = new Date().toISOString();
+      }
       returnedCount++;
     } else if (mapped === 'shipped' && (order.status === 'pending' || order.status === 'confirmed')) {
       order.status = 'shipped';
