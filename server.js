@@ -500,36 +500,43 @@ function getProductSizeGroups(product) {
   return [];
 }
 
-function deductProductStock(product, chosenColorName, chosenSize, qty, validate = true) {
+function validateProductStock(product, chosenColorName, chosenSize) {
+  if (!product) return null;
   const colorObj = (product.colors || []).find(c => c.name === chosenColorName);
-  if (validate && colorObj) {
+  if (colorObj) {
     if (colorObj.inStock === false || (colorObj.stock !== null && colorObj.stock !== undefined && Number(colorObj.stock) <= 0)) {
       return `عذرًا، اللون (${colorObj.name}) غير متوفر حاليًا`;
     }
   }
   const vStock = product.variantStock;
   const vKey = `${chosenColorName}|${chosenSize}`;
-  if (validate && vStock && vStock[vKey] !== null && vStock[vKey] !== undefined && vStock[vKey] !== '') {
+  if (vStock && vStock[vKey] !== null && vStock[vKey] !== undefined && vStock[vKey] !== '') {
     if (Number(vStock[vKey]) <= 0) {
       return `عذرًا، اللون (${chosenColorName}) بالمقاس (${chosenSize}) غير متوفر حاليًا`;
     }
   }
+  return null;
+}
+
+function adjustProductStock(product, chosenColorName, chosenSize, delta) {
+  if (!product || !delta) return;
+  const colorObj = (product.colors || []).find(c => c.name === chosenColorName);
   if (colorObj && colorObj.stock !== null && colorObj.stock !== undefined) {
-    colorObj.stock = Math.max(0, Number(colorObj.stock) - qty);
-    if (colorObj.stock === 0) colorObj.inStock = false;
+    colorObj.stock = Math.max(0, Number(colorObj.stock) + delta);
+    colorObj.inStock = colorObj.stock > 0;
   }
+  const vStock = product.variantStock;
   if (vStock) {
     const groups = getProductSizeGroups(product);
     const group = groups.find(g => g.includes(chosenSize));
-    const sizesToDeduct = group || [chosenSize];
-    sizesToDeduct.forEach(s => {
+    const sizesToAdjust = group || [chosenSize];
+    sizesToAdjust.forEach(s => {
       const k = `${chosenColorName}|${s}`;
       if (vStock[k] !== null && vStock[k] !== undefined && vStock[k] !== '') {
-        vStock[k] = Math.max(0, Number(vStock[k]) - qty);
+        vStock[k] = Math.max(0, Number(vStock[k]) + delta);
       }
     });
   }
-  return null;
 }
 
 app.post('/api/orders', (req, res) => {
@@ -553,7 +560,7 @@ app.post('/api/orders', (req, res) => {
   const qty = Math.max(1, Math.min(20, Number(quantity) || 1));
   const chosenColorName = String(color || (product.colors[0]?.name || '')).trim();
   const chosenSize = String(size || (product.sizes[0] || '')).trim();
-  const stockErr = deductProductStock(product, chosenColorName, chosenSize, qty, true);
+  const stockErr = validateProductStock(product, chosenColorName, chosenSize);
   if (stockErr) return res.status(400).json({ error: stockErr });
   const type = deliveryType === 'office' ? 'office' : 'home';
   const shippingFee = type === 'office' ? Number(wilaya.officePrice) : Number(wilaya.homePrice);
@@ -1225,7 +1232,6 @@ app.post('/api/admin/abandoned/:id/convert', requireAdmin, (req, res) => {
   const qty = Math.max(1, Math.min(20, Number(b.quantity) || 1));
   const chosenColorName = String(b.color ?? abn.color ?? (product.colors[0]?.name || '')).trim();
   const chosenSize = String(b.size ?? abn.size ?? (product.sizes[0] || '')).trim();
-  deductProductStock(product, chosenColorName, chosenSize, qty, false);
   const type = b.deliveryType === 'office' ? 'office' : 'home';
   const shippingFee = type === 'office' ? Number(wilaya.officePrice) : Number(wilaya.homePrice);
   const unitPrice = Number(product.price);
@@ -1328,6 +1334,11 @@ app.post('/api/admin/orders/:id/ecotrack', requireAdmin, async (req, res) => {
     order.tracking = data.tracking || data.data?.tracking || 'تم الإرسال';
     order.ecotrackSentAt = new Date().toISOString();
     if (order.status === 'pending') order.status = 'confirmed';
+    if (!order.stockDeducted) {
+      const prod = store.products.find(p => String(p.id) === String(order.productId));
+      adjustProductStock(prod, order.color, order.size, -(Number(order.quantity) || 1));
+      order.stockDeducted = true;
+    }
     writeStore(store);
     res.json({ success: true, tracking: order.tracking, order });
   } catch (err) {
@@ -1381,7 +1392,17 @@ app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
   } else if (b.quantity !== undefined || b.unitPrice !== undefined || b.shippingFee !== undefined || b.productId !== undefined) {
     order.totalPrice = (Number(order.unitPrice) || 0) * (Number(order.quantity) || 1) + (Number(order.shippingFee) || 0);
   }
-  if (b.status) order.status = b.status;
+  if (b.status) {
+    order.status = b.status;
+    const prod = store.products.find(p => String(p.id) === String(order.productId));
+    if (['confirmed', 'shipped', 'delivered'].includes(b.status) && !order.stockDeducted) {
+      adjustProductStock(prod, order.color, order.size, -(Number(order.quantity) || 1));
+      order.stockDeducted = true;
+    } else if (b.status === 'cancelled' && order.stockDeducted) {
+      adjustProductStock(prod, order.color, order.size, Number(order.quantity) || 1);
+      order.stockDeducted = false;
+    }
+  }
   if (b.notes !== undefined) order.notes = String(b.notes);
   writeStore(store);
   res.json({ success: true, order });
@@ -1389,6 +1410,11 @@ app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
 
 app.delete('/api/admin/orders/:id', requireAdmin, (req, res) => {
   const store = readStore();
+  const order = store.orders.find(o => o.id === req.params.id);
+  if (order && order.stockDeducted) {
+    const prod = store.products.find(p => String(p.id) === String(order.productId));
+    adjustProductStock(prod, order.color, order.size, Number(order.quantity) || 1);
+  }
   store.orders = store.orders.filter(o => o.id !== req.params.id);
   writeStore(store);
   res.json({ success: true });
