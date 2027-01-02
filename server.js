@@ -487,6 +487,51 @@ app.post('/api/abandoned', (req, res) => {
   res.json({ ok: true });
 });
 
+function getProductSizeGroups(product) {
+  if (Array.isArray(product?.sizeGroups) && product.sizeGroups.length) return product.sizeGroups;
+  // Najma (1798040834199) uses 3 physical size cuts: 1 (40-46), 2 (48-54), 3 (56-62)
+  if (String(product?.id) === '1798040834199') {
+    return [
+      ['40', '42', '44', '46'],
+      ['48', '50', '52', '54'],
+      ['56', '58', '60', '62']
+    ];
+  }
+  return [];
+}
+
+function deductProductStock(product, chosenColorName, chosenSize, qty, validate = true) {
+  const colorObj = (product.colors || []).find(c => c.name === chosenColorName);
+  if (validate && colorObj) {
+    if (colorObj.inStock === false || (colorObj.stock !== null && colorObj.stock !== undefined && Number(colorObj.stock) <= 0)) {
+      return `عذرًا، اللون (${colorObj.name}) غير متوفر حاليًا`;
+    }
+  }
+  const vStock = product.variantStock;
+  const vKey = `${chosenColorName}|${chosenSize}`;
+  if (validate && vStock && vStock[vKey] !== null && vStock[vKey] !== undefined && vStock[vKey] !== '') {
+    if (Number(vStock[vKey]) <= 0) {
+      return `عذرًا، اللون (${chosenColorName}) بالمقاس (${chosenSize}) غير متوفر حاليًا`;
+    }
+  }
+  if (colorObj && colorObj.stock !== null && colorObj.stock !== undefined) {
+    colorObj.stock = Math.max(0, Number(colorObj.stock) - qty);
+    if (colorObj.stock === 0) colorObj.inStock = false;
+  }
+  if (vStock) {
+    const groups = getProductSizeGroups(product);
+    const group = groups.find(g => g.includes(chosenSize));
+    const sizesToDeduct = group || [chosenSize];
+    sizesToDeduct.forEach(s => {
+      const k = `${chosenColorName}|${s}`;
+      if (vStock[k] !== null && vStock[k] !== undefined && vStock[k] !== '') {
+        vStock[k] = Math.max(0, Number(vStock[k]) - qty);
+      }
+    });
+  }
+  return null;
+}
+
 app.post('/api/orders', (req, res) => {
   const { productId, customerName, phone, wilayaCode, commune, deliveryType, address, color, size, quantity, attribution } = req.body;
 
@@ -507,24 +552,9 @@ app.post('/api/orders', (req, res) => {
 
   const qty = Math.max(1, Math.min(20, Number(quantity) || 1));
   const chosenColorName = String(color || (product.colors[0]?.name || '')).trim();
-  const colorObj = (product.colors || []).find(c => c.name === chosenColorName);
-  if (colorObj) {
-    if (colorObj.inStock === false || (colorObj.stock !== null && colorObj.stock !== undefined && Number(colorObj.stock) <= 0)) {
-      return res.status(400).json({ error: `عذرًا، اللون (${colorObj.name}) غير متوفر حاليًا` });
-    }
-    if (colorObj.stock !== null && colorObj.stock !== undefined) {
-      colorObj.stock = Math.max(0, Number(colorObj.stock) - qty);
-      if (colorObj.stock === 0) colorObj.inStock = false;
-    }
-  }
   const chosenSize = String(size || (product.sizes[0] || '')).trim();
-  const vKey = `${chosenColorName}|${chosenSize}`;
-  if (product.variantStock && product.variantStock[vKey] !== null && product.variantStock[vKey] !== undefined && product.variantStock[vKey] !== '') {
-    if (Number(product.variantStock[vKey]) <= 0) {
-      return res.status(400).json({ error: `عذرًا، اللون (${chosenColorName}) بالمقاس (${chosenSize}) غير متوفر حاليًا` });
-    }
-    product.variantStock[vKey] = Math.max(0, Number(product.variantStock[vKey]) - qty);
-  }
+  const stockErr = deductProductStock(product, chosenColorName, chosenSize, qty, true);
+  if (stockErr) return res.status(400).json({ error: stockErr });
   const type = deliveryType === 'office' ? 'office' : 'home';
   const shippingFee = type === 'office' ? Number(wilaya.officePrice) : Number(wilaya.homePrice);
   const unitPrice = Number(product.price);
@@ -1194,16 +1224,8 @@ app.post('/api/admin/abandoned/:id/convert', requireAdmin, (req, res) => {
 
   const qty = Math.max(1, Math.min(20, Number(b.quantity) || 1));
   const chosenColorName = String(b.color ?? abn.color ?? (product.colors[0]?.name || '')).trim();
-  const colorObj = (product.colors || []).find(c => c.name === chosenColorName);
-  if (colorObj && colorObj.stock !== null && colorObj.stock !== undefined) {
-    colorObj.stock = Math.max(0, Number(colorObj.stock) - qty);
-    if (colorObj.stock === 0) colorObj.inStock = false;
-  }
   const chosenSize = String(b.size ?? abn.size ?? (product.sizes[0] || '')).trim();
-  const vKey = `${chosenColorName}|${chosenSize}`;
-  if (product.variantStock && product.variantStock[vKey] !== null && product.variantStock[vKey] !== undefined && product.variantStock[vKey] !== '') {
-    product.variantStock[vKey] = Math.max(0, Number(product.variantStock[vKey]) - qty);
-  }
+  deductProductStock(product, chosenColorName, chosenSize, qty, false);
   const type = b.deliveryType === 'office' ? 'office' : 'home';
   const shippingFee = type === 'office' ? Number(wilaya.officePrice) : Number(wilaya.homePrice);
   const unitPrice = Number(product.price);
